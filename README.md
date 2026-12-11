@@ -136,10 +136,13 @@ Everything can be tested against the gateway on `http://localhost:8080` — no J
 
 3. **Run in this order**:
    1. `Health (via gateway)` → `200 {"status":"UP"}`
-   2. `Create order` → `201`, `RESERVED` (saves `orderId` automatically)
+   2. `Create order` → `201`, `RESERVED` (saves the order id automatically)
    3. `Replay same request` → `200`, **same order id** (idempotency)
    4. `Get order by id` → `200`
    5. `List my orders` → `200` array
+
+   > The collection stores the created order in `currentOrderId` / `currentIdempotencyKey`
+   > collection variables. Re-import the collection if you still have an older copy.
 
 4. **Failure demos** (each request has its expected result in the description):
    - `Validation error` → `400 VALIDATION_FAILED`
@@ -150,6 +153,17 @@ Everything can be tested against the gateway on `http://localhost:8080` — no J
    - `Line discount too large` → `400 BAD_REQUEST`
 
 5. **Lifecycle**: `Retry reservation` (only acts on PENDING) → `Cancel order` → `CANCELLED` → `Cancel again` → `200`.
+
+### Automated check with Newman (optional, good viva evidence)
+
+With the stack running, this runs the happy path + lifecycle and prints the assertions:
+
+```bat
+cd C:\Users\CHAMA COMPUTERS\Desktop\LuxeRetail\order-service\postman
+npx --yes newman run OrderService.postman_collection.json -e OrderService.local.postman_environment.json --folder "1. Happy path" --folder "3. Lifecycle"
+```
+
+Expected tail: `requests: 8`, `assertions: 19`, `failed: 0`.
 
 ### Sold-out demo (CMD)
 
