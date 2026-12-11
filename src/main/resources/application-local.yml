@@ -1,0 +1,38 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/orders}
+    username: ${SPRING_DATASOURCE_USERNAME:luxeretail}
+    password: ${SPRING_DATASOURCE_PASSWORD:local-orders}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+
+# Local/dev defaults. In real AWS, set AWS_SQS_ENDPOINT empty and use IAM role credentials.
+app:
+  aws:
+    region: ${AWS_REGION:us-east-1}
+    access-key: ${AWS_ACCESS_KEY_ID:x}
+    secret-key: ${AWS_SECRET_ACCESS_KEY:x}
+    sqs:
+      endpoint: ${AWS_SQS_ENDPOINT:http://localhost:9324}
+      queue-name: ${AWS_SQS_ORDER_QUEUE:order-events}
+  outbox:
+    publisher:
+      enabled: ${OUTBOX_PUBLISHER_ENABLED:true}
+      fixed-delay-ms: ${OUTBOX_PUBLISHER_DELAY_MS:2000}
+  inventory:
+    # stub = in-process fake (no inventory-service needed)
+    # http = call the real inventory-service (contract: docs/inventory-api-contract.md)
+    mode: ${INVENTORY_MODE:stub}
+    base-url: ${INVENTORY_BASE_URL:http://localhost:8083}
+    stub:
+      # Set to a SKU (e.g. SKU2) to simulate "sold out" and demo the failure path.
+      reject-sku: ${INVENTORY_STUB_REJECT_SKU:}
