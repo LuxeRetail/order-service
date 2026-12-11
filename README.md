@@ -113,6 +113,76 @@ python ..\infrastructure-service\tools\queue-peek.py
 python ..\infrastructure-service\tools\queue-peek.py --drain
 ```
 
+## Test with Postman (from your laptop)
+
+Everything can be tested against the gateway on `http://localhost:8080` — no Java/Maven needed.
+
+1. **Start the stack** (Docker Desktop must be running), in CMD:
+
+   ```bat
+   cd C:\Users\CHAMA COMPUTERS\Desktop\LuxeRetail\infrastructure-service
+   docker compose up -d
+   docker compose ps
+   ```
+
+   Wait until the containers are `Up` (postgres `healthy`). The first build takes a few minutes.
+
+2. **Import into Postman** (File → Import):
+   - `order-service/postman/OrderService.postman_collection.json`
+   - `order-service/postman/OrderService.local.postman_environment.json`
+
+   Then pick **"LuxeRetail Order Service - Local"** in the environment dropdown (top-right).
+
+3. **Run in this order**:
+   1. `Health (via gateway)` → `200 {"status":"UP"}`
+   2. `Create order` → `201`, `RESERVED` (saves `orderId` automatically)
+   3. `Replay same request` → `200`, **same order id** (idempotency)
+   4. `Get order by id` → `200`
+   5. `List my orders` → `200` array
+
+4. **Failure demos** (each request has its expected result in the description):
+   - `Validation error` → `400 VALIDATION_FAILED`
+   - `Missing X-Customer-Id` → `400`
+   - `Unknown order` → `404 ORDER_NOT_FOUND`
+   - `Sold out` → `409 INVENTORY_RESERVATION_REJECTED` (needs `SKU2` mode, below)
+   - `Inventory down` → `503 INVENTORY_UNAVAILABLE` (needs `http` mode, below)
+   - `Line discount too large` → `400 BAD_REQUEST`
+
+5. **Lifecycle**: `Retry reservation` (only acts on PENDING) → `Cancel order` → `CANCELLED` → `Cancel again` → `200`.
+
+### Sold-out demo (CMD)
+
+```bat
+cd C:\Users\CHAMA COMPUTERS\Desktop\LuxeRetail\infrastructure-service
+set INVENTORY_STUB_REJECT_SKU=SKU2
+docker compose up -d --force-recreate order-service
+```
+
+Now `Sold out` returns `409` and the order is `FAILED`. Reset afterwards:
+
+```bat
+set INVENTORY_STUB_REJECT_SKU=
+docker compose up -d --force-recreate order-service
+```
+
+### Inventory-down demo (CMD)
+
+```bat
+set INVENTORY_MODE=http
+set INVENTORY_BASE_URL=http://127.0.0.1:59999
+docker compose up -d --force-recreate order-service
+```
+
+Orders now return `503` and stay `PENDING` (retry with `Retry reservation` after restoring stub mode):
+
+```bat
+set INVENTORY_MODE=stub
+docker compose up -d --force-recreate order-service
+```
+
+> The real inventory service does **not** implement this service's reservation contract yet, so keep
+> `INVENTORY_MODE=stub` for demos. `baseUrl` can also be `http://localhost:8084` to bypass the gateway.
+
 ## Demo: failure + compensation
 
 ```bat
