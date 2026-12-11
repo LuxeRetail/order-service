@@ -127,7 +127,8 @@ Everything can be tested against the gateway on `http://localhost:8080` — no J
 
    Wait until the containers are `Up` (postgres `healthy`). The first build takes a few minutes.
 
-2. **Import into Postman** (File → Import):
+2. **Import into Postman** (File → Import) from the local workspace
+   (the collection is kept **locally only** and is not committed to git):
    - `order-service/postman/OrderService.postman_collection.json`
    - `order-service/postman/OrderService.local.postman_environment.json`
 
