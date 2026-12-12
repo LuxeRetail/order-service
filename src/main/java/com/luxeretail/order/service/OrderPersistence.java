@@ -57,11 +57,27 @@ public class OrderPersistence {
      * If an order already exists for the given idempotency key it is returned
      * unchanged with {@code created = false}, so retries never create duplicates.
      */
+    @Transactional(readOnly = true)
+    public Optional<OrderResponse> findByIdempotencyKey(String customerId, String key) {
+        return orderRepository.findByIdempotencyKey(key).map(order -> {
+            requireOwner(order, customerId);
+            return orderMapper.toResponse(order);
+        });
+    }
+
+    private static void requireOwner(Order order, String customerId) {
+        if (!customerId.equals(order.getCustomerId())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "Idempotency key belongs to another customer");
+        }
+    }
+
     @Transactional
     public CreatedOrder createPending(String customerId, String idempotencyKey, CreateOrderRequest request) {
         if (idempotencyKey != null) {
             Optional<Order> existing = orderRepository.findByIdempotencyKey(idempotencyKey);
             if (existing.isPresent()) {
+                requireOwner(existing.get(), customerId);
                 return new CreatedOrder(orderMapper.toResponse(existing.get()), false);
             }
         }

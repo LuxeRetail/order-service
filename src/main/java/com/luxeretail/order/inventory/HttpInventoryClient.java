@@ -99,9 +99,8 @@ public class HttpInventoryClient implements InventoryClient {
                     .toBodilessEntity();
             log.info("Released inventory reservation {}", reservationId);
         } catch (Exception ex) {
-            // Compensation is best-effort here; the reservation has a TTL on the
-            // inventory side, so log and move on instead of failing the request.
-            log.warn("Failed to release reservation {}: {}", reservationId, ex.getMessage());
+            // Keep Order RESERVED; a later cancel retries Inventory's idempotent release.
+            throw new InventoryUnavailableException("Inventory release failed; retry cancellation");
         }
     }
 

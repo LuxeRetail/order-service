@@ -49,18 +49,48 @@ class OrderServiceTest {
     @Mock
     private InventoryClient inventoryClient;
 
+    @Mock private com.luxeretail.order.product.OrderPricing pricing;
+    @Mock private com.luxeretail.order.customer.CheckoutCustomer customers;
     private OrderService orderService;
     private CreateOrderRequest request;
 
     @BeforeEach
     void setUp() {
-        orderService = new OrderService(orderRepository, persistence, new OrderMapper(), inventoryClient);
+        orderService = new OrderService(orderRepository, persistence, new OrderMapper(), inventoryClient, pricing, customers);
         request = new CreateOrderRequest(
                 "USD",
                 List.of(new OrderItemRequest("SKU1", null, "Item", null, 1000, 2, null)),
                 new AddressRequest("Nimal", null, null, "12 Galle Rd", null,
                         "Colombo", null, "00100", "LK"),
                 null, null, null, null);
+        org.mockito.Mockito.lenient().when(pricing.price(request)).thenReturn(request);
+    }
+
+    @Test
+    void failedReleaseDoesNotMarkOrderCancelled() {
+        when(persistence.findSnapshot(ORDER_ID)).thenReturn(Optional.of(
+                new OrderPersistence.OrderSnapshot(order("RESERVED"), IDEMPOTENCY_KEY, "rsv-1")));
+        org.mockito.Mockito.doThrow(new InventoryUnavailableException("release failed"))
+                .when(inventoryClient).release("rsv-1", "order cancelled");
+        assertThrows(InventoryUnavailableException.class, () -> orderService.cancel(ORDER_ID, null));
+        verify(persistence, never()).markCancelled(eq(ORDER_ID), anyString());
+    }
+
+    @Test
+    void replayBypassesUnavailableCatalogAndCustomer() {
+        when(persistence.findByIdempotencyKey("cust-1", IDEMPOTENCY_KEY)).thenReturn(Optional.of(order("RESERVED")));
+        var result = orderService.create("cust-1", IDEMPOTENCY_KEY, request);
+        assertFalse(result.created());
+        verifyNoInteractions(pricing, customers, inventoryClient);
+    }
+
+    @Test
+    void catalogFailureDoesNotWriteOrderOrReserveStock() {
+        when(pricing.price(request)).thenThrow(new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "Product unavailable"));
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> orderService.create("cust-1", IDEMPOTENCY_KEY, request));
+        verify(persistence, never()).createPending(anyString(), anyString(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test

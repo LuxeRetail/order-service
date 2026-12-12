@@ -36,3 +36,8 @@ app:
     stub:
       # Set to a SKU (e.g. SKU2) to simulate "sold out" and demo the failure path.
       reject-sku: ${INVENTORY_STUB_REJECT_SKU:}
+  product:
+    base-url: ${PRODUCT_BASE_URL:http://localhost:8082}
+  user-service:
+    base-url: ${USER_SERVICE_URL:http://localhost:8081}
+    token: ${USER_SERVICE_TOKEN:}

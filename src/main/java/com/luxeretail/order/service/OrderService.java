@@ -1,6 +1,8 @@
 package com.luxeretail.order.service;
 
 import com.luxeretail.order.domain.OrderStatus;
+import com.luxeretail.order.product.OrderPricing;
+import com.luxeretail.order.customer.CheckoutCustomer;
 import com.luxeretail.order.dto.CreateOrderRequest;
 import com.luxeretail.order.dto.OrderResponse;
 import com.luxeretail.order.inventory.InventoryClient;
@@ -40,21 +42,38 @@ public class OrderService {
     private final OrderPersistence persistence;
     private final OrderMapper orderMapper;
     private final InventoryClient inventoryClient;
+    private final OrderPricing pricing;
+    private final CheckoutCustomer customers;
 
     public OrderService(OrderRepository orderRepository,
                         OrderPersistence persistence,
                         OrderMapper orderMapper,
-                        InventoryClient inventoryClient) {
+                        InventoryClient inventoryClient,
+                        OrderPricing pricing,
+                        CheckoutCustomer customers) {
         this.orderRepository = orderRepository;
         this.persistence = persistence;
         this.orderMapper = orderMapper;
         this.inventoryClient = inventoryClient;
+        this.pricing = pricing;
+        this.customers = customers;
     }
 
     public CreatedOrder create(String customerId, String idempotencyKey, CreateOrderRequest request) {
         String normalizedKey = blankToNull(idempotencyKey);
 
-        CreatedOrder created = persistence.createPending(customerId, normalizedKey, request);
+        // Replay uses the stored snapshot even if Product/User is down or prices have changed.
+        if (normalizedKey != null) {
+            var existing = persistence.findByIdempotencyKey(customerId, normalizedKey);
+            if (existing.isPresent()) { return reserveIfPending(new CreatedOrder(existing.get(), false), normalizedKey); }
+        }
+        // No SQL transaction is held open across these outbound calls.
+        customers.requireActive(customerId);
+        var priced = pricing.price(request);
+        return reserveIfPending(persistence.createPending(customerId, normalizedKey, priced), normalizedKey);
+    }
+
+    private CreatedOrder reserveIfPending(CreatedOrder created, String normalizedKey) {
         OrderResponse order = created.order();
 
         if (!OrderStatus.PENDING.name().equals(order.status())) {
@@ -99,7 +118,7 @@ public class OrderService {
 
     /**
      * Cancel a PENDING/RESERVED order. If stock was reserved, release it first
-     * (compensation). Release is best-effort: the inventory reservation also has a TTL.
+     * (compensation). If release fails, keep the order unchanged so cancellation can be retried.
      */
     public OrderResponse cancel(UUID orderId, String reason) {
         var snapshot = persistence.findSnapshot(orderId)

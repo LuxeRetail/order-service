@@ -242,3 +242,25 @@ cancel + release, no-op cancel, invalid cancel).
 - The outbox payload is a String column mapped to `jsonb`; no schema registry/versioning beyond
   `schema_version = 1`.
 - Inventory stub reservation IDs are random and not persisted on the inventory side.
+
+
+## Connected checkout (current behavior)
+
+New orders require an active customer in User Service and sellable variants in Product Service.
+Order resolves product IDs, names, variant labels and unit prices over HTTP before writing PostgreSQL.
+Caller-supplied item names/prices are ignored; clients need only send SKU, quantity and existing
+order/address fields. Order currency must match the catalog. No SQL transaction spans these HTTP calls.
+
+Idempotent replay uses the stored SQL snapshot before contacting Product/User and retains the original
+price. Reusing another customer's idempotency key returns 409. Product unavailable returns 503;
+unknown/non-sellable SKU returns 409; missing customer returns 404; inactive customer returns 409.
+A failed Inventory release returns 503 and keeps Order unchanged so cancellation can be retried.
+
+PRODUCT_BASE_URL and USER_SERVICE_URL configure internal HTTP endpoints. USER_SERVICE_TOKEN is required
+for authenticated customer lookup. The infrastructure tools/start-local.ps1 launcher supplies the local
+token to both Order and Notification. No new database schema or migration is required.
+Use api-client/order-service.http or the infrastructure tools/integration-check.py end-to-end check.
+
+Older examples above describe the previous client-priced/stub milestone. Use infrastructure
+INTEGRATION.md for connected checkout. Request-provided customer identity and discounts, shipping
+and tax inputs still require authentication and pricing-policy hardening before production.

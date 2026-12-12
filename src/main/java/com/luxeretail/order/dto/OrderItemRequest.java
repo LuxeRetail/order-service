@@ -11,7 +11,6 @@ public record OrderItemRequest(
 
         String productId,
 
-        @NotBlank
         String productName,
 
         String variantLabel,
