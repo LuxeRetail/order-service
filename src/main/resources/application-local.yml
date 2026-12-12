@@ -32,7 +32,7 @@ app:
   inventory:
     # stub = in-process fake (no inventory-service needed)
     # http = call the real inventory-service (contract: docs/inventory-api-contract.md)
-    mode: ${INVENTORY_MODE:stub}
+    mode: ${INVENTORY_MODE:http}
     base-url: ${INVENTORY_BASE_URL:http://localhost:8083}
     # SigV4 for API Gateway (execute-api) fronted URLs. Keep false for the local
     # Docker Compose inventory-service, which is called directly without signing.
@@ -43,3 +43,8 @@ app:
     stub:
       # Set to a SKU (e.g. SKU2) to simulate "sold out" and demo the failure path.
       reject-sku: ${INVENTORY_STUB_REJECT_SKU:}
+  product:
+    base-url: ${PRODUCT_BASE_URL:http://localhost:8082}
+  user-service:
+    base-url: ${USER_SERVICE_URL:http://localhost:8081}
+    token: ${USER_SERVICE_TOKEN:}

@@ -11,8 +11,7 @@ import java.util.List;
 
 /**
  * Body for POST /api/orders.
- * NOTE: in a full implementation unit prices would be resolved/validated against
- * the Product service before pricing. For the local MVP they are supplied here.
+ * Product identity, name and price are resolved server-side before persistence.
  */
 public record CreateOrderRequest(
 
@@ -21,8 +20,9 @@ public record CreateOrderRequest(
         String currency,
 
         @NotEmpty(message = "order must contain at least one item")
+        @jakarta.validation.constraints.Size(max = 99)
         @Valid
-        List<OrderItemRequest> items,
+        List<@NotNull OrderItemRequest> items,
 
         @NotNull
         @Valid

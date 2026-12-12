@@ -57,11 +57,27 @@ public class OrderPersistence {
      * If an order already exists for the given idempotency key it is returned
      * unchanged with {@code created = false}, so retries never create duplicates.
      */
+    @Transactional(readOnly = true)
+    public Optional<OrderResponse> findByIdempotencyKey(String customerId, String key) {
+        return orderRepository.findByIdempotencyKey(key).map(order -> {
+            requireOwner(order, customerId);
+            return orderMapper.toResponse(order);
+        });
+    }
+
+    private static void requireOwner(Order order, String customerId) {
+        if (!customerId.equals(order.getCustomerId())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "Idempotency key belongs to another customer");
+        }
+    }
+
     @Transactional
     public CreatedOrder createPending(String customerId, String idempotencyKey, CreateOrderRequest request) {
         if (idempotencyKey != null) {
             Optional<Order> existing = orderRepository.findByIdempotencyKey(idempotencyKey);
             if (existing.isPresent()) {
+                requireOwner(existing.get(), customerId);
                 return new CreatedOrder(orderMapper.toResponse(existing.get()), false);
             }
         }
@@ -133,9 +149,10 @@ public class OrderPersistence {
     /** PENDING -> RESERVED. Idempotent: calling it twice leaves the status unchanged. */
     @Transactional
     public OrderResponse markReserved(UUID orderId, String reservationId) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findForUpdate(orderId)
                 .orElseThrow(() -> new OrderNotFoundException(orderId));
 
+        if (order.getStatus() == OrderStatus.CANCELLED) { return orderMapper.toResponse(order); }
         if (order.getStatus() == OrderStatus.RESERVED) {
             return orderMapper.toResponse(order);
         }
@@ -159,9 +176,10 @@ public class OrderPersistence {
     /** PENDING -> FAILED when inventory rejects the reservation. Idempotent. */
     @Transactional
     public OrderResponse markFailed(UUID orderId, String reason) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findForUpdate(orderId)
                 .orElseThrow(() -> new OrderNotFoundException(orderId));
 
+        if (order.getStatus() == OrderStatus.CANCELLED) { return orderMapper.toResponse(order); }
         if (order.getStatus() == OrderStatus.FAILED) {
             return orderMapper.toResponse(order);
         }
@@ -183,7 +201,7 @@ public class OrderPersistence {
     /** PENDING/RESERVED -> CANCELLED with an outbox event. Used by the compensation path. */
     @Transactional
     public OrderResponse markCancelled(UUID orderId, String reason) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findForUpdate(orderId)
                 .orElseThrow(() -> new OrderNotFoundException(orderId));
 
         if (order.getStatus() == OrderStatus.CANCELLED) {
@@ -244,7 +262,17 @@ public class OrderPersistence {
         outbox.setAggregateType("ORDER");
         outbox.setEventType(eventType);
         outbox.setSchemaVersion(1);
-        outbox.setPayload(payload);
+        try {
+            var envelope = objectMapper.readValue(payload, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+            envelope.put("eventId", outbox.getEventId().toString());
+            envelope.put("schemaVersion", outbox.getSchemaVersion());
+            envelope.put("occurredAt", outbox.getOccurredAt().toString());
+            envelope.put("source", "order-service");
+            envelope.put("correlationId", order.getOrderId().toString());
+            outbox.setPayload(write(envelope));
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalStateException("Cannot create order event envelope", invalid);
+        }
         outboxRepository.save(outbox);
     }
 

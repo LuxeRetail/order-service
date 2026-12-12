@@ -33,8 +33,8 @@ public class OrderController {
 
     @PostMapping
     public ResponseEntity<OrderResponse> create(
-            @RequestHeader(value = "X-Customer-Id", required = false) String customerId,
-            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestHeader(value = "X-Customer-Id", required = false) @jakarta.validation.constraints.Size(max = 64) String customerId,
+            @RequestHeader(value = "Idempotency-Key", required = false) @jakarta.validation.constraints.Size(max = 128) String idempotencyKey,
             @Valid @RequestBody CreateOrderRequest request) {
 
         if (customerId == null || customerId.isBlank()) {

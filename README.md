@@ -64,7 +64,7 @@ Expect `"status": "RESERVED"` (stub inventory) and an event in the queue.
 | `AWS_SQS_ENDPOINT` | `http://localhost:9324` | ElasticMQ locally; **empty on AWS** |
 | `AWS_SQS_ORDER_QUEUE` | `order-events` | Outbox queue name |
 | `OUTBOX_PUBLISHER_ENABLED` | `true` | Toggle the relay job |
-| `INVENTORY_MODE` | `stub` | `stub` (fake) or `http` (real inventory-service) |
+| `INVENTORY_MODE` | `http` | `stub` (fake) or `http` (real inventory-service) |
 | `INVENTORY_BASE_URL` | `http://localhost:8083` | Inventory service base URL (may include an API Gateway stage) |
 | `INVENTORY_SIGNING_ENABLED` | `false` | Sign inventory calls with AWS SigV4 (for the deployed execute-api URL) |
 | `INVENTORY_SIGNING_REGION` | `ap-southeast-2` | SigV4 region |
@@ -74,6 +74,11 @@ Expect `"status": "RESERVED"` (stub inventory) and an event in the queue.
 
 Flyway owns the schema (`db/migration/V1__init.sql`, `V2__add_reservation_id.sql`);
 Hibernate runs with `ddl-auto: validate`.
+
+Order also owns the local database bootstrap in `db-init/01-create-databases.sql`.
+Infrastructure Compose mounts this directory into PostgreSQL's initialization directory
+to create the empty `orders` database on a fresh volume. Flyway then creates and updates
+the tables when Order starts. Existing database volumes are preserved.
 
 ## Shared schema alignment
 
@@ -131,12 +136,10 @@ Everything can be tested against the gateway on `http://localhost:8080` — no J
 
    Wait until the containers are `Up` (postgres `healthy`). The first build takes a few minutes.
 
-2. **Import into Postman** (File → Import) from the local workspace
-   (the collection is kept **locally only** and is not committed to git):
-   - `order-service/postman/OrderService.postman_collection.json`
-   - `order-service/postman/OrderService.local.postman_environment.json`
-
-   Then pick **"LuxeRetail Order Service - Local"** in the environment dropdown (top-right).
+2. **Open the shared clients** in [api-gateway/api-client](../api-gateway/api-client/README.md).
+   Use [order-service.http](../api-gateway/api-client/http/order-service.http) with VS Code REST Client.
+   The older Order Postman collection/environment is not present in this workspace;
+   the folder names and Newman walkthrough below describe that historical demo.
 
 3. **Run in this order**:
    1. `Health (via gateway)` → `200 {"status":"UP"}`
@@ -158,16 +161,16 @@ Everything can be tested against the gateway on `http://localhost:8080` — no J
 
 5. **Lifecycle**: `Retry reservation` (only acts on PENDING) → `Cancel order` → `CANCELLED` → `Cancel again` → `200`.
 
-### Automated check with Newman (optional, good viva evidence)
+### Automated integration check
 
-With the stack running, this runs the happy path + lifecycle and prints the assertions:
+From the Order repository, with the stack running, verify the current checkout and cancellation flow:
 
 ```bat
-cd C:\Users\CHAMA COMPUTERS\Desktop\LuxeRetail\order-service\postman
-npx --yes newman run OrderService.postman_collection.json -e OrderService.local.postman_environment.json --folder "1. Happy path" --folder "3. Lifecycle"
+cd ..\infrastructure-service
+python tools/integration-check.py
 ```
 
-Expected tail: `requests: 8`, `assertions: 19`, `failed: 0`.
+Expected tail: `RESULT: ALL FIVE SERVICES CONNECTED; CHECKS PASSED`.
 
 ### Sold-out demo (CMD)
 
@@ -293,3 +296,34 @@ host, payload coverage, disabled mode; `HttpInventoryClientTest`: base URL/stage
 - The outbox payload is a String column mapped to `jsonb`; no schema registry/versioning beyond
   `schema_version = 1`.
 - Inventory stub reservation IDs are random and not persisted on the inventory side.
+
+
+## Connected checkout (current behavior)
+
+New orders require an active customer in User Service and sellable variants in Product Service.
+Order resolves product IDs, names, variant labels and unit prices over HTTP before writing PostgreSQL.
+Caller-supplied item names/prices are ignored; clients need only send SKU, quantity and existing
+order/address fields. Order currency must match the catalog. No SQL transaction spans these HTTP calls.
+
+Idempotent replay uses the stored SQL snapshot before contacting Product/User and retains the original
+price. Reusing another customer's idempotency key returns 409. Product unavailable returns 503;
+unknown/non-sellable SKU returns 409; missing customer returns 404; inactive customer returns 409.
+A failed Inventory release returns 503 and keeps Order unchanged so cancellation can be retried.
+
+PRODUCT_BASE_URL and USER_SERVICE_URL configure internal HTTP endpoints. USER_SERVICE_TOKEN is required
+for authenticated customer lookup. The infrastructure tools/start-local.ps1 launcher supplies the local
+token to both Order and Notification. No new database schema or migration is required.
+Use [order-service.http](../api-gateway/api-client/http/order-service.http) or the infrastructure tools/integration-check.py end-to-end check.
+
+Older examples above describe the previous client-priced/stub milestone. Use infrastructure
+INTEGRATION.md for connected checkout. Request-provided customer identity and discounts, shipping
+and tax inputs still require authentication and pricing-policy hardening before production.
+
+## Communication guarantees
+
+HTTP Inventory is the default; the in-process stub requires explicit local-profile opt-in.
+Order/customer/Product references are checked before writes. Caller-defined nonzero discounts,
+shipping and tax are rejected until server pricing rules exist. Outbox v1 events carry stable
+identity, version, source, occurrence time and Order correlation. V4 adds persistent retry scheduling.
+Pending cancellation records an Inventory cancellation marker; short row-locked SQL transitions
+cannot resurrect CANCELLED orders. These guarantees are verified by the infrastructure communication test.

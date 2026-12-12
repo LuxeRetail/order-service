@@ -53,7 +53,7 @@ public class OrderOutboxPublisher {
             return;
         }
 
-        List<OrderOutbox> batch = outboxRepository.findTop100ByPublishedAtIsNullOrderByOccurredAtAsc();
+        List<OrderOutbox> batch = outboxRepository.findReady(Instant.now(), org.springframework.data.domain.PageRequest.of(0, 100));
         if (batch.isEmpty()) {
             return;
         }
@@ -84,12 +84,16 @@ public class OrderOutboxPublisher {
 
             event.setPublishedAt(Instant.now());
             event.setLastError(null);
+            event.setNextAttemptAt(null);
             outboxRepository.save(event);
 
             log.info("Published outbox event {} (type={}, order={})",
                     event.getEventId(), event.getEventType(), event.getOrderId());
         } catch (Exception ex) {
             event.setAttemptCount(event.getAttemptCount() + 1);
+            long delay = Math.min(300L, 1L << Math.min(8, event.getAttemptCount()));
+            event.setNextAttemptAt(Instant.now().plusSeconds(delay));
+            if (ex instanceof QueueDoesNotExistException) { cachedQueueUrl = null; }
             event.setLastError(truncate(ex.getMessage()));
             outboxRepository.save(event);
             log.warn("Failed to publish outbox event {}: {}", event.getEventId(), ex.getMessage());
@@ -101,6 +105,8 @@ public class OrderOutboxPublisher {
         attributes.put("eventId", stringAttribute(event.getEventId().toString()));
         attributes.put("eventType", stringAttribute(event.getEventType()));
         attributes.put("orderId", stringAttribute(event.getOrderId().toString()));
+        attributes.put("schemaVersion", stringAttribute(Integer.toString(event.getSchemaVersion())));
+        attributes.put("correlationId", stringAttribute(event.getOrderId().toString()));
         return attributes;
     }
 

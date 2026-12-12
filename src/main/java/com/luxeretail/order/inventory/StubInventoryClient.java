@@ -14,7 +14,8 @@ import java.util.UUID;
  * configured {@code app.inventory.stub.reject-sku} matches a line.
  */
 @Component
-@ConditionalOnProperty(prefix = "app.inventory", name = "mode", havingValue = "stub", matchIfMissing = true)
+@org.springframework.context.annotation.Profile("local")
+@ConditionalOnProperty(prefix = "app.inventory", name = "mode", havingValue = "stub", matchIfMissing = false)
 public class StubInventoryClient implements InventoryClient {
 
     private static final Logger log = LoggerFactory.getLogger(StubInventoryClient.class);
@@ -47,5 +48,9 @@ public class StubInventoryClient implements InventoryClient {
     @Override
     public void release(String reservationId, String reason) {
         log.info("STUB release: reservation={} reason={}", reservationId, reason);
+    }
+
+    public void cancelPending(String key, String orderId) {
+        log.info("STUB cancelled pending reservation for order {}", orderId);
     }
 }

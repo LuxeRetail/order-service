@@ -60,6 +60,11 @@ public class GlobalExceptionHandler {
                 .body(new ApiError("VALIDATION_FAILED", "request validation failed", fieldErrors));
     }
 
+    @ExceptionHandler(org.springframework.web.method.annotation.HandlerMethodValidationException.class)
+    public ResponseEntity<ApiError> handleParameterValidation(Exception ex) {
+        return ResponseEntity.badRequest().body(new ApiError("VALIDATION_FAILED", "request parameter validation failed", null));
+    }
+
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<ApiError> handleMissingParameter(MissingServletRequestParameterException ex) {
         return ResponseEntity.badRequest()
@@ -106,6 +111,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleBadRequest(IllegalArgumentException ex) {
         return ResponseEntity.badRequest()
                 .body(new ApiError("BAD_REQUEST", ex.getMessage(), null));
+    }
+
+    @ExceptionHandler(ArithmeticException.class)
+    public ResponseEntity<ApiError> handleAmountOverflow(ArithmeticException ex) {
+        return ResponseEntity.badRequest().body(new ApiError("INVALID_AMOUNT", "order amount exceeds supported bounds", null));
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)

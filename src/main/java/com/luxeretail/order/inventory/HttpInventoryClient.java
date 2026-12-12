@@ -31,6 +31,9 @@ import java.util.Set;
  *
  * POST /api/inventory/reservations/{reservationId}/release
  *   { "reason": "..." }
+ *
+ * POST /api/inventory/reservations/cancel
+ *   { "orderId": "...", "idempotencyKey": "..." }
  * </pre>
  *
  * <p>When {@code app.inventory.signing.enabled=true} every request is signed with
@@ -38,16 +41,20 @@ import java.util.Set;
  * The same code path is used locally without signing.</p>
  */
 @Component
-@ConditionalOnProperty(prefix = "app.inventory", name = "mode", havingValue = "http")
+@ConditionalOnProperty(prefix = "app.inventory", name = "mode", havingValue = "http", matchIfMissing = true)
 public class HttpInventoryClient implements InventoryClient {
 
     private static final Logger log = LoggerFactory.getLogger(HttpInventoryClient.class);
     private static final int CONNECT_TIMEOUT_MS = 2_000;
     private static final int READ_TIMEOUT_MS = 5_000;
+    private static final String RESERVATION_ID = "rsv-[0-9a-f]{64}";
 
     /** Headers the JDK HTTP client sets itself and refuses to let callers override. */
     private static final Set<String> JDK_MANAGED_HEADERS =
             Set.of("host", "connection", "content-length", "expect", "upgrade");
+
+    /** Inventory answers that mean "your request/stock is the problem", not "retry later". */
+    private static final Set<Integer> RESERVATION_REJECTIONS = Set.of(400, 404, 409, 422);
 
     private final HttpClient httpClient;
     private final URI baseUri;
@@ -89,41 +96,50 @@ public class HttpInventoryClient implements InventoryClient {
             } catch (JsonProcessingException ex) {
                 throw new InventoryUnavailableException("inventory returned an unreadable reservation response");
             }
-            if (result == null || result.reservationId() == null) {
+            if (result == null || result.reservationId() == null
+                    || !result.reservationId().matches(RESERVATION_ID)
+                    || !"RESERVED".equals(result.status())) {
                 throw new InventoryUnavailableException("inventory returned an empty reservation response");
             }
             return result;
         }
 
-        if (status == 409) {
+        if (RESERVATION_REJECTIONS.contains(status)) {
             throw new InventoryReservationException(readError(response, "insufficient stock"));
-        }
-        if (status == 401 || status == 403) {
-            // Our credentials/signing are wrong, not the customer's stock request.
-            throw new InventoryUnavailableException("inventory rejected our credentials (" + status + ")");
-        }
-        if (status >= 400 && status < 500) {
-            throw new InventoryReservationException(readError(response, "inventory rejected the reservation"));
         }
         throw new InventoryUnavailableException("inventory responded " + status);
     }
 
     @Override
     public void release(String reservationId, String reason) {
+        HttpResponse<String> response;
         try {
-            HttpResponse<String> response = exchange("POST",
+            response = exchange("POST",
                     "/api/inventory/reservations/" + reservationId + "/release",
                     toJson(Map.of("reason", reason == null ? "" : reason)));
-            if (response.statusCode() >= 300) {
-                log.warn("Release of reservation {} answered {}: {}",
-                        reservationId, response.statusCode(), readError(response, "no detail"));
-                return;
-            }
-            log.info("Released inventory reservation {}", reservationId);
-        } catch (Exception ex) {
-            // Compensation is best-effort here; the reservation has a TTL on the
-            // inventory side, so log and move on instead of failing the request.
-            log.warn("Failed to release reservation {}: {}", reservationId, ex.getMessage());
+        } catch (InventoryUnavailableException ex) {
+            throw new InventoryUnavailableException("Inventory release failed; retry cancellation");
+        }
+        if (response.statusCode() >= 300) {
+            log.warn("Release of reservation {} answered {}: {}",
+                    reservationId, response.statusCode(), readError(response, "no detail"));
+            // Keep Order RESERVED; a later cancel retries Inventory's idempotent release.
+            throw new InventoryUnavailableException("Inventory release failed; retry cancellation");
+        }
+        log.info("Released inventory reservation {}", reservationId);
+    }
+
+    @Override
+    public void cancelPending(String idempotencyKey, String orderId) {
+        HttpResponse<String> response;
+        try {
+            response = exchange("POST", "/api/inventory/reservations/cancel",
+                    toJson(Map.of("orderId", orderId, "idempotencyKey", idempotencyKey)));
+        } catch (InventoryUnavailableException ex) {
+            throw new InventoryUnavailableException("Inventory pending cancellation failed; retry cancellation");
+        }
+        if (response.statusCode() >= 300) {
+            throw new InventoryUnavailableException("Inventory pending cancellation failed; retry cancellation");
         }
     }
 

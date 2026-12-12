@@ -12,4 +12,6 @@ public interface InventoryClient {
 
     /** Compensation: release a reservation when the order cannot be persisted. */
     void release(String reservationId, String reason);
+
+    void cancelPending(String idempotencyKey, String orderId);
 }
