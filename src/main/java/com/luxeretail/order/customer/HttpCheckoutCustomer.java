@@ -12,20 +12,25 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 public final class HttpCheckoutCustomer implements CheckoutCustomer {
     private final RestClient client;
-    private final String token;
+    private final ServiceTokenProvider tokens;
+    @org.springframework.beans.factory.annotation.Autowired
     public HttpCheckoutCustomer(@Value("${app.user-service.base-url}") String baseUrl,
-                                @Value("${app.user-service.token:}") String token) {
-        this.token = token;
+                                ServiceTokenProvider tokens) {
+        this.tokens = tokens;
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(5000);
         client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
     }
+    /** Visible for tests that supply a fixed token. */
+    public HttpCheckoutCustomer(String baseUrl, String token) {
+        this(baseUrl, ServiceTokenProvider.fixed(token));
+    }
     public void requireActive(String customerId) {
-        if (token.isBlank()) { throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "User service token is not configured"); }
+        if (!tokens.configured()) { throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "User service token is not configured"); }
         try {
             var customer = client.get().uri("/api/users/customers/{id}", customerId)
-                    .headers(headers -> headers.setBearerAuth(token)).retrieve().body(Customer.class);
+                    .headers(headers -> headers.setBearerAuth(tokens.token())).retrieve().body(Customer.class);
             if (customer == null || !customerId.equals(customer.customerId())) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "User service returned an invalid customer response");
             }
@@ -34,7 +39,7 @@ public final class HttpCheckoutCustomer implements CheckoutCustomer {
             }
         } catch (HttpClientErrorException.NotFound error) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Customer does not exist");
-        } catch (RestClientException error) {
+        } catch (RestClientException | IllegalStateException error) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "User service is unavailable or service authentication failed");
         }
     }

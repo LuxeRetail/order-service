@@ -62,11 +62,13 @@ public class HttpInventoryClient implements InventoryClient {
     private final String basePath;
     private final ObjectMapper objectMapper;
     private final InventoryRequestSigner signer;
+    private final com.luxeretail.order.customer.ServiceTokenProvider tokens;
 
     @Autowired
     public HttpInventoryClient(InventoryProperties properties,
                                ObjectMapper objectMapper,
-                               InventoryRequestSigner signer) {
+                               InventoryRequestSigner signer,
+                               com.luxeretail.order.customer.ServiceTokenProvider tokens) {
         this.httpClient = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofMillis(CONNECT_TIMEOUT_MS))
@@ -76,14 +78,22 @@ public class HttpInventoryClient implements InventoryClient {
         this.basePath = trimTrailingSlash(baseUri.getRawPath());
         this.objectMapper = objectMapper;
         this.signer = signer;
+        this.tokens = tokens;
 
         log.info("Inventory HTTP client -> {} (sigv4={})", this.baseUri,
                 signer.isEnabled() ? properties.getSigning().getRegion() + "/" + properties.getSigning().getService() : "off");
     }
 
-    /** Convenience for tests and callers that do not exercise signing. */
+    /** Convenience for tests and callers that do not exercise signing or authentication. */
     public HttpInventoryClient(InventoryProperties properties, ObjectMapper objectMapper) {
-        this(properties, objectMapper, new InventoryRequestSigner(properties));
+        this(properties, objectMapper, new InventoryRequestSigner(properties),
+                com.luxeretail.order.customer.ServiceTokenProvider.fixed(""));
+    }
+
+    /** Convenience for tests that exercise signing with a fixed (usually empty) token. */
+    public HttpInventoryClient(InventoryProperties properties, ObjectMapper objectMapper,
+                               InventoryRequestSigner signer) {
+        this(properties, objectMapper, signer, com.luxeretail.order.customer.ServiceTokenProvider.fixed(""));
     }
 
     @Override
@@ -155,6 +165,14 @@ public class HttpInventoryClient implements InventoryClient {
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("Content-Type", "application/json");
         headers.put("Accept", "application/json");
+        // Direct (non-SigV4) calls still need the service identity for inbound auth.
+        if (!signer.isEnabled() && tokens.configured()) {
+            try {
+                headers.put("Authorization", "Bearer " + tokens.token());
+            } catch (IllegalStateException unavailable) {
+                throw new InventoryUnavailableException("inventory service authentication is unavailable");
+            }
+        }
 
         Map<String, String> signedHeaders;
         try {

@@ -19,3 +19,20 @@ management:
     health:
       probes:
         enabled: true
+
+app:
+  service-auth:
+    # Local dev token fallback. Production uses Cognito client credentials below.
+    static-token: ${USER_SERVICE_TOKEN:}
+    token-uri: ${COGNITO_TOKEN_URI:}
+    client-id: ${COGNITO_M2M_CLIENT_ID:}
+    client-secret: ${COGNITO_M2M_CLIENT_SECRET:}
+    scope: ${COGNITO_M2M_SCOPE:luxeretail-users/customers.read}
+  security:
+    mode: ${SECURITY_MODE:cognito}
+    cognito:
+      issuer-uri: ${COGNITO_ISSUER_URI:}
+      client-id: ${COGNITO_CLIENT_ID:}
+      m2m-client-id: ${COGNITO_M2M_CLIENT_ID:}
+    local-jwt:
+      secret: ${LOCAL_JWT_SECRET:}
