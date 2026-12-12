@@ -71,6 +71,11 @@ Expect `"status": "RESERVED"` (stub inventory) and an event in the queue.
 Flyway owns the schema (`db/migration/V1__init.sql`, `V2__add_reservation_id.sql`);
 Hibernate runs with `ddl-auto: validate`.
 
+Order also owns the local database bootstrap in `db-init/01-create-databases.sql`.
+Infrastructure Compose mounts this directory into PostgreSQL's initialization directory
+to create the empty `orders` database on a fresh volume. Flyway then creates and updates
+the tables when Order starts. Existing database volumes are preserved.
+
 ## Shared schema alignment
 
 The group design lists the order schema as `orders`, `order_items`, `order_addresses` and
@@ -127,12 +132,10 @@ Everything can be tested against the gateway on `http://localhost:8080` — no J
 
    Wait until the containers are `Up` (postgres `healthy`). The first build takes a few minutes.
 
-2. **Import into Postman** (File → Import) from the local workspace
-   (the collection is kept **locally only** and is not committed to git):
-   - `order-service/postman/OrderService.postman_collection.json`
-   - `order-service/postman/OrderService.local.postman_environment.json`
-
-   Then pick **"LuxeRetail Order Service - Local"** in the environment dropdown (top-right).
+2. **Open the shared clients** in [api-gateway/api-client](../api-gateway/api-client/README.md).
+   Use [order-service.http](../api-gateway/api-client/http/order-service.http) with VS Code REST Client.
+   The older Order Postman collection/environment is not present in this workspace;
+   the folder names and Newman walkthrough below describe that historical demo.
 
 3. **Run in this order**:
    1. `Health (via gateway)` → `200 {"status":"UP"}`
@@ -154,16 +157,16 @@ Everything can be tested against the gateway on `http://localhost:8080` — no J
 
 5. **Lifecycle**: `Retry reservation` (only acts on PENDING) → `Cancel order` → `CANCELLED` → `Cancel again` → `200`.
 
-### Automated check with Newman (optional, good viva evidence)
+### Automated integration check
 
-With the stack running, this runs the happy path + lifecycle and prints the assertions:
+From the Order repository, with the stack running, verify the current checkout and cancellation flow:
 
 ```bat
-cd C:\Users\CHAMA COMPUTERS\Desktop\LuxeRetail\order-service\postman
-npx --yes newman run OrderService.postman_collection.json -e OrderService.local.postman_environment.json --folder "1. Happy path" --folder "3. Lifecycle"
+cd ..\infrastructure-service
+python tools/integration-check.py
 ```
 
-Expected tail: `requests: 8`, `assertions: 19`, `failed: 0`.
+Expected tail: `RESULT: ALL FIVE SERVICES CONNECTED; CHECKS PASSED`.
 
 ### Sold-out demo (CMD)
 
@@ -259,7 +262,7 @@ A failed Inventory release returns 503 and keeps Order unchanged so cancellation
 PRODUCT_BASE_URL and USER_SERVICE_URL configure internal HTTP endpoints. USER_SERVICE_TOKEN is required
 for authenticated customer lookup. The infrastructure tools/start-local.ps1 launcher supplies the local
 token to both Order and Notification. No new database schema or migration is required.
-Use api-client/order-service.http or the infrastructure tools/integration-check.py end-to-end check.
+Use [order-service.http](../api-gateway/api-client/http/order-service.http) or the infrastructure tools/integration-check.py end-to-end check.
 
 Older examples above describe the previous client-priced/stub milestone. Use infrastructure
 INTEGRATION.md for connected checkout. Request-provided customer identity and discounts, shipping
