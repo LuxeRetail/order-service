@@ -50,7 +50,8 @@ class LiveInventorySigningTest {
         headers.put("Accept", "application/json");
         Map<String, String> signed = signer.sign("GET", uri, headers, new byte[0]);
 
-        HttpRequest.Builder request = HttpRequest.newBuilder(uri).GET().timeout(java.time.Duration.ofSeconds(10));
+        // The first call after a deployment may wait for a cold start; allow a full minute.
+        HttpRequest.Builder request = HttpRequest.newBuilder(uri).GET().timeout(java.time.Duration.ofSeconds(60));
         signed.forEach((name, value) -> {
             if (!JDK_MANAGED_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
                 request.header(name, value);

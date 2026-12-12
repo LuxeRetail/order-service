@@ -2,6 +2,7 @@ package com.luxeretail.order.inventory;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
@@ -40,6 +41,7 @@ public class InventoryRequestSigner {
     private final AwsCredentialsProvider providedCredentials;
     private volatile AwsCredentialsProvider defaultCredentials;
 
+    @Autowired
     public InventoryRequestSigner(InventoryProperties properties) {
         this(properties, null);
     }
