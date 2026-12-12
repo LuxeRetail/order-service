@@ -9,6 +9,7 @@ public class InventoryProperties {
     private String mode = "stub";
     private String baseUrl = "http://localhost:8083";
     private Stub stub = new Stub();
+    private Signing signing = new Signing();
 
     public String getMode() {
         return mode;
@@ -32,6 +33,49 @@ public class InventoryProperties {
 
     public void setStub(Stub stub) {
         this.stub = stub;
+    }
+
+    public Signing getSigning() {
+        return signing;
+    }
+
+    public void setSigning(Signing signing) {
+        this.signing = signing;
+    }
+
+    /**
+     * AWS Signature Version 4 for an API Gateway (execute-api) fronted inventory URL.
+     * Off by default so the local Docker Compose inventory (no signing) keeps working.
+     */
+    public static class Signing {
+
+        private boolean enabled = false;
+        private String region = "ap-southeast-2";
+        private String service = "execute-api";
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getRegion() {
+            return region;
+        }
+
+        public void setRegion(String region) {
+            this.region = region;
+        }
+
+        public String getService() {
+            return service;
+        }
+
+        public void setService(String service) {
+            this.service = service;
+        }
     }
 
     /** Knobs for the in-process stub so the failure path can be demonstrated locally. */

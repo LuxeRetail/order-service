@@ -19,8 +19,9 @@ spring:
 app:
   aws:
     region: ${AWS_REGION:us-east-1}
-    access-key: ${AWS_ACCESS_KEY_ID:x}
-    secret-key: ${AWS_SECRET_ACCESS_KEY:x}
+    # Leave blank to use the AWS default credential chain (ECS task role, profile, env).
+    access-key: ${AWS_ACCESS_KEY_ID:}
+    secret-key: ${AWS_SECRET_ACCESS_KEY:}
     sqs:
       endpoint: ${AWS_SQS_ENDPOINT:http://localhost:9324}
       queue-name: ${AWS_SQS_ORDER_QUEUE:order-events}
@@ -33,6 +34,12 @@ app:
     # http = call the real inventory-service (contract: docs/inventory-api-contract.md)
     mode: ${INVENTORY_MODE:stub}
     base-url: ${INVENTORY_BASE_URL:http://localhost:8083}
+    # SigV4 for API Gateway (execute-api) fronted URLs. Keep false for the local
+    # Docker Compose inventory-service, which is called directly without signing.
+    signing:
+      enabled: ${INVENTORY_SIGNING_ENABLED:false}
+      region: ${INVENTORY_SIGNING_REGION:ap-southeast-2}
+      service: ${INVENTORY_SIGNING_SERVICE:execute-api}
     stub:
       # Set to a SKU (e.g. SKU2) to simulate "sold out" and demo the failure path.
       reject-sku: ${INVENTORY_STUB_REJECT_SKU:}

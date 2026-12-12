@@ -65,7 +65,11 @@ Expect `"status": "RESERVED"` (stub inventory) and an event in the queue.
 | `AWS_SQS_ORDER_QUEUE` | `order-events` | Outbox queue name |
 | `OUTBOX_PUBLISHER_ENABLED` | `true` | Toggle the relay job |
 | `INVENTORY_MODE` | `stub` | `stub` (fake) or `http` (real inventory-service) |
-| `INVENTORY_BASE_URL` | `http://localhost:8083` | Inventory service base URL |
+| `INVENTORY_BASE_URL` | `http://localhost:8083` | Inventory service base URL (may include an API Gateway stage) |
+| `INVENTORY_SIGNING_ENABLED` | `false` | Sign inventory calls with AWS SigV4 (for the deployed execute-api URL) |
+| `INVENTORY_SIGNING_REGION` | `ap-southeast-2` | SigV4 region |
+| `INVENTORY_SIGNING_SERVICE` | `execute-api` | SigV4 service name |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` | *(empty)* | Optional static/temporary credentials; empty means the AWS default chain (task role) |
 | `INVENTORY_STUB_REJECT_SKU` | *(empty)* | Simulate "sold out" for one SKU in stub mode |
 
 Flyway owns the schema (`db/migration/V1__init.sql`, `V2__add_reservation_id.sql`);
@@ -212,6 +216,42 @@ docker compose up -d --build order-service
 To go end-to-end with the real inventory service, set `INVENTORY_MODE=http`
 (the contract it must implement is in [`docs/inventory-api-contract.md`](docs/inventory-api-contract.md)).
 
+### Calling the deployed inventory (API Gateway + SigV4)
+
+The inventory API in AWS is fronted by an HTTP API Gateway route with
+`AuthorizationType: AWS_IAM`, so every request must be signed with SigV4
+(`execute-api`, `ap-southeast-2`). Signing is off by default; enable it and point
+the client at the deployed URL:
+
+```bat
+set INVENTORY_MODE=http
+set INVENTORY_BASE_URL=https://<api-id>.execute-api.ap-southeast-2.amazonaws.com
+set INVENTORY_SIGNING_ENABLED=true
+set INVENTORY_SIGNING_REGION=ap-southeast-2
+set INVENTORY_SIGNING_SERVICE=execute-api
+```
+
+`InventoryRequestSigner` uses the AWS SDK `Aws4Signer` with the default credential
+chain, and signs the exact method, URL, headers and body bytes. `INVENTORY_BASE_URL`
+may include a stage (`https://host/prod`); the stage is preserved when the contract
+path is appended. The caller needs `execute-api:Invoke` on the inventory routes.
+
+Temporary credentials for a local test (they expire, never commit them):
+
+```bat
+set AWS_ACCESS_KEY_ID=ASIA...
+set AWS_SECRET_ACCESS_KEY=...
+set AWS_SESSION_TOKEN=...
+```
+
+Then verify the signer alone against AWS:
+
+```bat
+set INVENTORY_LIVE_SMOKE=true
+set INVENTORY_LIVE_URL=https://<api-id>.execute-api.ap-southeast-2.amazonaws.com
+mvn -Dtest=LiveInventorySigningTest test
+```
+
 ## Tests
 
 ```bat
@@ -220,12 +260,23 @@ docker build -t order-service-test .
 
 The Docker build runs `mvn package`, which executes the unit tests
 (`OrderServiceTest`: happy path, idempotent replay, 409 compensation, 503/retry, retry endpoint,
-cancel + release, no-op cancel, invalid cancel).
+cancel + release, no-op cancel, invalid cancel; `InventoryRequestSignerTest`: SigV4 scope, signed
+host, payload coverage, disabled mode; `HttpInventoryClientTest`: base URL/stage join).
+
+`LiveInventorySigningTest` is skipped by default and only runs with
+`INVENTORY_LIVE_SMOKE=true` plus real credentials, so CI never needs AWS access.
 
 ## AWS deployment notes
 
 - Replace `AWS_SQS_ENDPOINT` with an empty value; the SDK then uses the regional endpoint and the
   task/instance IAM role (no static keys).
+- Leave `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` empty on AWS: `SqsConfig` and
+  `InventoryRequestSigner` then use the ECS task role through the default credential chain.
+- Set `INVENTORY_MODE=http`, `INVENTORY_BASE_URL=<deployed execute-api URL>`,
+  `INVENTORY_SIGNING_ENABLED=true`, `INVENTORY_SIGNING_REGION=ap-southeast-2`,
+  `INVENTORY_SIGNING_SERVICE=execute-api`. The task role needs `execute-api:Invoke` on the inventory
+  routes plus `sqs:GetQueueUrl`/`sqs:SendMessage` (and `sqs:CreateQueue` if the queue is not
+  provisioned) on `order-events`.
 - Use **RDS for PostgreSQL** (`orders` database) with the same Flyway migrations.
 - Run the outbox publisher on every task; it is safe (at-least-once). For higher throughput switch the
   query to `SELECT ... FOR UPDATE SKIP LOCKED` per-batch.

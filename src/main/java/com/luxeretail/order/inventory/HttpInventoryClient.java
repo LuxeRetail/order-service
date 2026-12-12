@@ -5,17 +5,20 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.ResourceAccessException;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientResponseException;
 
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Calls the real inventory-service (mode=http).
@@ -29,6 +32,10 @@ import java.util.Map;
  * POST /api/inventory/reservations/{reservationId}/release
  *   { "reason": "..." }
  * </pre>
+ *
+ * <p>When {@code app.inventory.signing.enabled=true} every request is signed with
+ * SigV4 ({@link InventoryRequestSigner}) for the API Gateway inventory endpoint.
+ * The same code path is used locally without signing.</p>
  */
 @Component
 @ConditionalOnProperty(prefix = "app.inventory", name = "mode", havingValue = "http")
@@ -38,18 +45,31 @@ public class HttpInventoryClient implements InventoryClient {
     private static final int CONNECT_TIMEOUT_MS = 2_000;
     private static final int READ_TIMEOUT_MS = 5_000;
 
-    private final RestClient restClient;
-    private final ObjectMapper objectMapper;
+    /** Headers the JDK HTTP client sets itself and refuses to let callers override. */
+    private static final Set<String> JDK_MANAGED_HEADERS =
+            Set.of("host", "connection", "content-length", "expect", "upgrade");
 
-    public HttpInventoryClient(InventoryProperties properties, ObjectMapper objectMapper) {
-        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        requestFactory.setReadTimeout(READ_TIMEOUT_MS);
-        this.restClient = RestClient.builder()
-                .baseUrl(properties.getBaseUrl())
-                .requestFactory(requestFactory)
+    private final HttpClient httpClient;
+    private final URI baseUri;
+    private final String basePath;
+    private final ObjectMapper objectMapper;
+    private final InventoryRequestSigner signer;
+
+    public HttpInventoryClient(InventoryProperties properties,
+                               ObjectMapper objectMapper,
+                               InventoryRequestSigner signer) {
+        this.httpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofMillis(CONNECT_TIMEOUT_MS))
+                .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
+        this.baseUri = URI.create(properties.getBaseUrl());
+        this.basePath = trimTrailingSlash(baseUri.getRawPath());
         this.objectMapper = objectMapper;
+        this.signer = signer;
+
+        log.info("Inventory HTTP client -> {} (sigv4={})", this.baseUri,
+                signer.isEnabled() ? properties.getSigning().getRegion() + "/" + properties.getSigning().getService() : "off");
     }
 
     @Override
@@ -59,44 +79,46 @@ public class HttpInventoryClient implements InventoryClient {
         payload.put("idempotencyKey", idempotencyKey);
         payload.put("items", lines);
 
-        try {
-            ReservationResult result = restClient.post()
-                    .uri("/api/inventory/reservations")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .accept(MediaType.APPLICATION_JSON)
-                    .body(toJson(payload))
-                    .retrieve()
-                    .body(ReservationResult.class);
+        HttpResponse<String> response = exchange("POST", "/api/inventory/reservations", toJson(payload));
+        int status = response.statusCode();
 
+        if (status >= 200 && status < 300) {
+            ReservationResult result;
+            try {
+                result = objectMapper.readValue(response.body(), ReservationResult.class);
+            } catch (JsonProcessingException ex) {
+                throw new InventoryUnavailableException("inventory returned an unreadable reservation response");
+            }
             if (result == null || result.reservationId() == null) {
-                throw new InventoryUnavailableException(
-                        "inventory returned an empty reservation response");
+                throw new InventoryUnavailableException("inventory returned an empty reservation response");
             }
             return result;
-        } catch (HttpClientErrorException.Conflict ex) {
-            throw new InventoryReservationException(readError(ex, "insufficient stock"));
-        } catch (RestClientResponseException ex) {
-            if (ex.getStatusCode().is4xxClientError()) {
-                throw new InventoryReservationException(readError(ex, ex.getStatusText()));
-            }
-            throw new InventoryUnavailableException(
-                    "inventory responded " + ex.getStatusCode() + ": " + ex.getStatusText());
-        } catch (ResourceAccessException ex) {
-            throw new InventoryUnavailableException(
-                    "inventory service unreachable: " + ex.getMessage());
         }
+
+        if (status == 409) {
+            throw new InventoryReservationException(readError(response, "insufficient stock"));
+        }
+        if (status == 401 || status == 403) {
+            // Our credentials/signing are wrong, not the customer's stock request.
+            throw new InventoryUnavailableException("inventory rejected our credentials (" + status + ")");
+        }
+        if (status >= 400 && status < 500) {
+            throw new InventoryReservationException(readError(response, "inventory rejected the reservation"));
+        }
+        throw new InventoryUnavailableException("inventory responded " + status);
     }
 
     @Override
     public void release(String reservationId, String reason) {
         try {
-            restClient.post()
-                    .uri("/api/inventory/reservations/{reservationId}/release", reservationId)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .accept(MediaType.APPLICATION_JSON)
-                    .body(toJson(Map.of("reason", reason == null ? "" : reason)))
-                    .retrieve()
-                    .toBodilessEntity();
+            HttpResponse<String> response = exchange("POST",
+                    "/api/inventory/reservations/" + reservationId + "/release",
+                    toJson(Map.of("reason", reason == null ? "" : reason)));
+            if (response.statusCode() >= 300) {
+                log.warn("Release of reservation {} answered {}: {}",
+                        reservationId, response.statusCode(), readError(response, "no detail"));
+                return;
+            }
             log.info("Released inventory reservation {}", reservationId);
         } catch (Exception ex) {
             // Compensation is best-effort here; the reservation has a TTL on the
@@ -105,21 +127,76 @@ public class HttpInventoryClient implements InventoryClient {
         }
     }
 
+    private HttpResponse<String> exchange(String method, String path, byte[] body) {
+        URI uri = endpoint(path);
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Content-Type", "application/json");
+        headers.put("Accept", "application/json");
+
+        Map<String, String> signedHeaders;
+        try {
+            signedHeaders = signer.sign(method, uri, headers, body);
+        } catch (RuntimeException ex) {
+            // Never include header values or credentials in the message.
+            throw new InventoryUnavailableException(
+                    "failed to sign inventory request: " + ex.getClass().getSimpleName());
+        }
+
+        HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofMillis(READ_TIMEOUT_MS))
+                .method(method, body.length == 0
+                        ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofByteArray(body));
+        signedHeaders.forEach((name, value) -> {
+            if (!JDK_MANAGED_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
+                builder.header(name, value);
+            }
+        });
+
+        try {
+            return httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (IOException ex) {
+            throw new InventoryUnavailableException("inventory service unreachable: " + ex.getMessage());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new InventoryUnavailableException("inventory call interrupted");
+        }
+    }
+
+    /**
+     * Joins the configured base URL (which may carry an API Gateway stage, e.g.
+     * {@code https://host/prod}) with the contract path, without dropping the stage.
+     */
+    URI endpoint(String path) {
+        String authority = baseUri.getRawAuthority();
+        if (authority == null || baseUri.getScheme() == null) {
+            throw new InventoryUnavailableException("app.inventory.base-url is not an absolute URL");
+        }
+        return URI.create(baseUri.getScheme() + "://" + authority + basePath + path);
+    }
+
     private byte[] toJson(Object payload) {
         try {
-            // A byte[] body lets the HTTP client send Content-Length instead of chunked
-            // encoding, which some simple/proxy servers handle poorly.
+            // A byte[] body lets the client send Content-Length instead of chunked
+            // encoding, and gives the signer the exact bytes it hashes.
             return objectMapper.writeValueAsBytes(payload);
         } catch (JsonProcessingException ex) {
             throw new InventoryUnavailableException("failed to serialize inventory request: " + ex.getMessage());
         }
     }
 
-    private static String readError(RestClientResponseException ex, String fallback) {
-        String body = ex.getResponseBodyAsString();
+    private static String readError(HttpResponse<String> response, String fallback) {
+        String body = response.body();
         if (body != null && !body.isBlank()) {
             return body.length() <= 255 ? body : body.substring(0, 255);
         }
         return fallback;
+    }
+
+    private static String trimTrailingSlash(String path) {
+        if (path == null || path.isEmpty() || "/".equals(path)) {
+            return "";
+        }
+        return path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
     }
 }
