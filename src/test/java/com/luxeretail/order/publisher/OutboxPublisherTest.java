@@ -14,6 +14,28 @@ import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
 class OutboxPublisherTest {
+    @Test void exhaustedEventIsRetainedForExplicitRecovery() {
+        var repository = mock(OrderOutboxRepository.class); var sqs = mock(SqsClient.class);
+        var event = new OrderOutbox(); event.setAttemptCount(19);
+        when(repository.findReady(any(), any())).thenReturn(List.of(event));
+        when(sqs.getQueueUrl(any(Consumer.class))).thenThrow(SqsException.builder().statusCode(503).build());
+        new OrderOutboxPublisher(repository, sqs, new AwsSqsProperties(), new OutboxPublisherProperties()).publishBatch();
+        assertEquals(20, event.getAttemptCount()); assertNotNull(event.getParkedAt());
+        assertNull(event.getPublishedAt()); assertNull(event.getNextAttemptAt());
+        verify(repository).save(event);
+    }
+    @Test void queueLookupFailureAlsoPersistsRetrySchedule() {
+        var repository = mock(OrderOutboxRepository.class); var sqs = mock(SqsClient.class);
+        var event = new OrderOutbox();
+        when(repository.findReady(any(), any())).thenReturn(List.of(event));
+        when(sqs.getQueueUrl(any(Consumer.class))).thenThrow(SqsException.builder().statusCode(503).build());
+        new OrderOutboxPublisher(repository, sqs, new AwsSqsProperties(), new OutboxPublisherProperties()).publishBatch();
+        assertNull(event.getPublishedAt());
+        assertEquals(1, event.getAttemptCount());
+        assertTrue(event.getNextAttemptAt().isAfter(Instant.now()));
+        verify(repository).save(event);
+        verify(sqs, never()).sendMessage(any(Consumer.class));
+    }
     @Test void brokerFailureKeepsUnpublishedEventWithRetryScheduleThenRecovers() {
         var repository = mock(OrderOutboxRepository.class); var sqs = mock(SqsClient.class);
         var event = new OrderOutbox(); event.setOrderId(UUID.randomUUID()); event.setEventType("OrderCreated"); event.setPayload("{}");

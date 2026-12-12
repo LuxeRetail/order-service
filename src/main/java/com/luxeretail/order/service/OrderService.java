@@ -65,15 +65,26 @@ public class OrderService {
         // Replay uses the stored snapshot even if Product/User is down or prices have changed.
         if (normalizedKey != null) {
             var existing = persistence.findByIdempotencyKey(customerId, normalizedKey);
-            if (existing.isPresent()) { return reserveIfPending(new CreatedOrder(existing.get(), false), normalizedKey); }
+            if (existing.isPresent()) { return reserveIfPending(new CreatedOrder(existing.get(), false)); }
         }
         // No SQL transaction is held open across these outbound calls.
         customers.requireActive(customerId);
         var priced = pricing.price(request);
-        return reserveIfPending(persistence.createPending(customerId, normalizedKey, priced), normalizedKey);
+        CreatedOrder created;
+        try {
+            created = persistence.createPending(customerId, normalizedKey, priced);
+        } catch (org.springframework.dao.DataIntegrityViolationException conflict) {
+            // The unique key can be won by another request after the initial lookup.
+            // Read only after createPending's transaction has rolled back.
+            if (normalizedKey == null) { throw conflict; }
+            var winner = persistence.findByIdempotencyKey(customerId, normalizedKey);
+            if (winner.isEmpty()) { throw conflict; }
+            created = new CreatedOrder(winner.get(), false);
+        }
+        return reserveIfPending(created);
     }
 
-    private CreatedOrder reserveIfPending(CreatedOrder created, String normalizedKey) {
+    private CreatedOrder reserveIfPending(CreatedOrder created) {
         OrderResponse order = created.order();
 
         if (!OrderStatus.PENDING.name().equals(order.status())) {
@@ -81,7 +92,7 @@ public class OrderService {
             return created;
         }
 
-        OrderResponse afterReservation = reserveStock(order, normalizedKey);
+        OrderResponse afterReservation = reserveStock(order);
         return new CreatedOrder(afterReservation, created.created());
     }
 
@@ -113,7 +124,7 @@ public class OrderService {
         if (!OrderStatus.PENDING.name().equals(snapshot.order().status())) {
             return snapshot.order();
         }
-        return reserveStock(snapshot.order(), snapshot.idempotencyKey());
+        return reserveStock(snapshot.order());
     }
 
     /**
@@ -147,13 +158,12 @@ public class OrderService {
         return persistence.markCancelled(orderId, cancelReason);
     }
 
-    private OrderResponse reserveStock(OrderResponse order, String idempotencyKey) {
+    private OrderResponse reserveStock(OrderResponse order) {
         List<ReserveLine> lines = order.items().stream()
                 .map(item -> new ReserveLine(item.sku(), item.quantity()))
                 .toList();
 
-        // Stable reservation key: the caller's Idempotency-Key when available,
-        // otherwise the order id, so inventory can dedupe retries.
+        // The stable order key lets Inventory deduplicate retries.
         String reservationKey = "order-" + order.orderId();
 
         try {

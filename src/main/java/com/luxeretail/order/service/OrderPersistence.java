@@ -118,7 +118,9 @@ public class OrderPersistence {
         long discountMinor = defaultZero(request.discountMinor());
         long shippingMinor = defaultZero(request.shippingMinor());
         long taxMinor = defaultZero(request.taxMinor());
-        long totalMinor = subtotalMinor - lineDiscountTotalMinor - discountMinor + shippingMinor + taxMinor;
+        long totalMinor = Math.addExact(Math.addExact(
+                Math.subtractExact(Math.subtractExact(subtotalMinor, lineDiscountTotalMinor), discountMinor),
+                shippingMinor), taxMinor);
         if (totalMinor < 0) {
             throw new IllegalArgumentException("order total cannot be negative");
         }

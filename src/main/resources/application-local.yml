@@ -13,7 +13,7 @@ spring:
           time_zone: UTC
   flyway:
     enabled: true
-    baseline-on-migrate: true
+    baseline-on-migrate: false
 
 # Local/dev defaults. In real AWS, set AWS_SQS_ENDPOINT empty and use IAM role credentials.
 app:
@@ -30,7 +30,7 @@ app:
       fixed-delay-ms: ${OUTBOX_PUBLISHER_DELAY_MS:2000}
   inventory:
     # stub = in-process fake (no inventory-service needed)
-    # http = call the real inventory-service (contract: docs/inventory-api-contract.md)
+    # http = call the real inventory-service reservation endpoints
     mode: ${INVENTORY_MODE:http}
     base-url: ${INVENTORY_BASE_URL:http://localhost:8083}
     stub:

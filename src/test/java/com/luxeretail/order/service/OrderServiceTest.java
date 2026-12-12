@@ -67,6 +67,18 @@ class OrderServiceTest {
     }
 
     @Test
+    void concurrentIdempotencyWinnerIsReplayedAfterLosingTransactionRollsBack() {
+        when(persistence.findByIdempotencyKey("cust-1", IDEMPOTENCY_KEY))
+                .thenReturn(Optional.empty(), Optional.of(order("RESERVED")));
+        when(persistence.createPending("cust-1", IDEMPOTENCY_KEY, request))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("unique key"));
+        var result = orderService.create("cust-1", IDEMPOTENCY_KEY, request);
+        assertFalse(result.created());
+        assertEquals("RESERVED", result.order().status());
+        verifyNoInteractions(inventoryClient);
+    }
+
+    @Test
     void failedReleaseDoesNotMarkOrderCancelled() {
         when(persistence.findSnapshot(ORDER_ID)).thenReturn(Optional.of(
                 new OrderPersistence.OrderSnapshot(order("RESERVED"), IDEMPOTENCY_KEY, "rsv-1")));

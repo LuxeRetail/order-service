@@ -2,11 +2,8 @@ package com.luxeretail.order.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -47,6 +44,14 @@ public class OrderOutbox {
 
     @Column(name = "next_attempt_at")
     private Instant nextAttemptAt;
+
+    @Column(name = "parked_at")
+    private Instant parkedAt;
+    @jakarta.persistence.Version
+    private long version;
+
+    public Instant getParkedAt() { return parkedAt; }
+    public void setParkedAt(Instant value) { parkedAt = value; }
 
     public Instant getNextAttemptAt() { return nextAttemptAt; }
     public void setNextAttemptAt(Instant value) { nextAttemptAt = value; }

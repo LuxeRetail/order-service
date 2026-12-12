@@ -63,6 +63,7 @@ public class OrderOutboxPublisher {
             queueUrl = resolveQueueUrl();
             failureLogged = false;
         } catch (Exception ex) {
+            for (OrderOutbox event : batch) { recordFailure(event, ex); }
             if (!failureLogged) {
                 log.warn("Outbox publisher cannot reach SQS ({}): {}", awsProperties.getSqs().getEndpoint(), ex.getMessage());
                 failureLogged = true;
@@ -90,14 +91,24 @@ public class OrderOutboxPublisher {
             log.info("Published outbox event {} (type={}, order={})",
                     event.getEventId(), event.getEventType(), event.getOrderId());
         } catch (Exception ex) {
-            event.setAttemptCount(event.getAttemptCount() + 1);
-            long delay = Math.min(300L, 1L << Math.min(8, event.getAttemptCount()));
-            event.setNextAttemptAt(Instant.now().plusSeconds(delay));
+            recordFailure(event, ex);
             if (ex instanceof QueueDoesNotExistException) { cachedQueueUrl = null; }
-            event.setLastError(truncate(ex.getMessage()));
-            outboxRepository.save(event);
             log.warn("Failed to publish outbox event {}: {}", event.getEventId(), ex.getMessage());
         }
+    }
+
+    private void recordFailure(OrderOutbox event, Exception failure) {
+        event.setAttemptCount(event.getAttemptCount() + 1);
+        long bound = Math.min(300L, 1L << Math.min(9, event.getAttemptCount()));
+        long delay = java.util.concurrent.ThreadLocalRandom.current().nextLong(Math.max(1, bound / 2), bound + 1);
+        event.setNextAttemptAt(Instant.now().plusSeconds(delay));
+        event.setLastError(truncate(failure.getMessage()));
+        if (event.getAttemptCount() >= 20) {
+            event.setParkedAt(Instant.now());
+            event.setNextAttemptAt(null);
+            log.error("Outbox event {} parked after {} attempts; operator recovery required", event.getEventId(), event.getAttemptCount());
+        }
+        outboxRepository.save(event);
     }
 
     private Map<String, MessageAttributeValue> messageAttributes(OrderOutbox event) {
