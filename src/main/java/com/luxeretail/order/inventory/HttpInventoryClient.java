@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -62,6 +63,7 @@ public class HttpInventoryClient implements InventoryClient {
     private final ObjectMapper objectMapper;
     private final InventoryRequestSigner signer;
 
+    @Autowired
     public HttpInventoryClient(InventoryProperties properties,
                                ObjectMapper objectMapper,
                                InventoryRequestSigner signer) {
@@ -77,6 +79,11 @@ public class HttpInventoryClient implements InventoryClient {
 
         log.info("Inventory HTTP client -> {} (sigv4={})", this.baseUri,
                 signer.isEnabled() ? properties.getSigning().getRegion() + "/" + properties.getSigning().getService() : "off");
+    }
+
+    /** Convenience for tests and callers that do not exercise signing. */
+    public HttpInventoryClient(InventoryProperties properties, ObjectMapper objectMapper) {
+        this(properties, objectMapper, new InventoryRequestSigner(properties));
     }
 
     @Override
