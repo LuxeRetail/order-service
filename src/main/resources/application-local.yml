@@ -31,7 +31,7 @@ app:
   inventory:
     # stub = in-process fake (no inventory-service needed)
     # http = call the real inventory-service (contract: docs/inventory-api-contract.md)
-    mode: ${INVENTORY_MODE:stub}
+    mode: ${INVENTORY_MODE:http}
     base-url: ${INVENTORY_BASE_URL:http://localhost:8083}
     stub:
       # Set to a SKU (e.g. SKU2) to simulate "sold out" and demo the failure path.

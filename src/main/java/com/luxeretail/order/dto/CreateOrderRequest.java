@@ -20,8 +20,9 @@ public record CreateOrderRequest(
         String currency,
 
         @NotEmpty(message = "order must contain at least one item")
+        @jakarta.validation.constraints.Size(max = 99)
         @Valid
-        List<OrderItemRequest> items,
+        List<@NotNull OrderItemRequest> items,
 
         @NotNull
         @Valid

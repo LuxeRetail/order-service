@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class InventoryProperties {
 
     /** stub = in-process fake (local dev); http = call the real inventory-service. */
-    private String mode = "stub";
+    private String mode = "http";
     private String baseUrl = "http://localhost:8083";
     private Stub stub = new Stub();
 

@@ -70,4 +70,19 @@ class ExternalContractsTest {
         var properties = new InventoryProperties(); properties.setBaseUrl(baseUrl);
         new HttpInventoryClient(properties, new ObjectMapper()).release("rsv-1", "cancel");
     }
+    @Test void inventoryAuthenticationAndRateLimitsDoNotBecomeBusinessRejections() {
+        response = "{}";
+        var properties = new InventoryProperties(); properties.setBaseUrl(baseUrl);
+        for (int status : new int[] {401, 403, 429, 500, 503}) {
+            code = status;
+            assertThrows(InventoryUnavailableException.class, () -> new HttpInventoryClient(properties, new ObjectMapper())
+                    .reserve("key", "order", java.util.List.of(new ReserveLine("SKU1", 1))));
+        }
+    }
+    @Test void malformedOrUnreservedInventoryResponseCannotMarkOrderReserved() {
+        code = 201; response = "{\"reservationId\":\"rsv-invalid\",\"status\":\"RELEASED\"}";
+        var properties = new InventoryProperties(); properties.setBaseUrl(baseUrl);
+        assertThrows(InventoryUnavailableException.class, () -> new HttpInventoryClient(properties, new ObjectMapper())
+                .reserve("key", "order", java.util.List.of(new ReserveLine("SKU1", 1))));
+    }
 }

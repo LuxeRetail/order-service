@@ -34,4 +34,10 @@ class CatalogOrderPricingTest {
         new CatalogOrderPricing(catalog).price(new CreateOrderRequest("USD", List.of(original.items().get(0), original.items().get(0)), null, null, null, null, null));
         verify(catalog, times(1)).findSellable("SKU1");
     }
+    @Test void untrustedAdjustmentsCannotReduceAuthoritativePrice() {
+        var catalog = mock(ProductCatalog.class); var original = request("USD");
+        var altered = new CreateOrderRequest("USD", original.items(), null, null, 1L, null, null);
+        assertThrows(IllegalArgumentException.class, () -> new CatalogOrderPricing(catalog).price(altered));
+        verifyNoInteractions(catalog);
+    }
 }

@@ -149,9 +149,10 @@ public class OrderPersistence {
     /** PENDING -> RESERVED. Idempotent: calling it twice leaves the status unchanged. */
     @Transactional
     public OrderResponse markReserved(UUID orderId, String reservationId) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findForUpdate(orderId)
                 .orElseThrow(() -> new OrderNotFoundException(orderId));
 
+        if (order.getStatus() == OrderStatus.CANCELLED) { return orderMapper.toResponse(order); }
         if (order.getStatus() == OrderStatus.RESERVED) {
             return orderMapper.toResponse(order);
         }
@@ -175,9 +176,10 @@ public class OrderPersistence {
     /** PENDING -> FAILED when inventory rejects the reservation. Idempotent. */
     @Transactional
     public OrderResponse markFailed(UUID orderId, String reason) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findForUpdate(orderId)
                 .orElseThrow(() -> new OrderNotFoundException(orderId));
 
+        if (order.getStatus() == OrderStatus.CANCELLED) { return orderMapper.toResponse(order); }
         if (order.getStatus() == OrderStatus.FAILED) {
             return orderMapper.toResponse(order);
         }
@@ -199,7 +201,7 @@ public class OrderPersistence {
     /** PENDING/RESERVED -> CANCELLED with an outbox event. Used by the compensation path. */
     @Transactional
     public OrderResponse markCancelled(UUID orderId, String reason) {
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findForUpdate(orderId)
                 .orElseThrow(() -> new OrderNotFoundException(orderId));
 
         if (order.getStatus() == OrderStatus.CANCELLED) {
@@ -260,7 +262,17 @@ public class OrderPersistence {
         outbox.setAggregateType("ORDER");
         outbox.setEventType(eventType);
         outbox.setSchemaVersion(1);
-        outbox.setPayload(payload);
+        try {
+            var envelope = objectMapper.readValue(payload, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+            envelope.put("eventId", outbox.getEventId().toString());
+            envelope.put("schemaVersion", outbox.getSchemaVersion());
+            envelope.put("occurredAt", outbox.getOccurredAt().toString());
+            envelope.put("source", "order-service");
+            envelope.put("correlationId", order.getOrderId().toString());
+            outbox.setPayload(write(envelope));
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalStateException("Cannot create order event envelope", invalid);
+        }
         outboxRepository.save(outbox);
     }
 

@@ -99,7 +99,7 @@ class OrderServiceTest {
         OrderResponse reserved = order("RESERVED");
         when(persistence.createPending("cust-1", IDEMPOTENCY_KEY, request))
                 .thenReturn(new CreatedOrder(pending, true));
-        when(inventoryClient.reserve(eq(IDEMPOTENCY_KEY), eq(ORDER_ID.toString()), anyList()))
+        when(inventoryClient.reserve(eq("order-" + ORDER_ID), eq(ORDER_ID.toString()), anyList()))
                 .thenReturn(new ReservationResult("rsv-1", "RESERVED"));
         when(persistence.markReserved(ORDER_ID, "rsv-1")).thenReturn(reserved);
 
@@ -108,7 +108,7 @@ class OrderServiceTest {
         assertEquals("RESERVED", result.order().status());
         assertTrue(result.created());
         verify(persistence).markReserved(ORDER_ID, "rsv-1");
-        verify(inventoryClient).reserve(eq(IDEMPOTENCY_KEY), eq(ORDER_ID.toString()), anyList());
+        verify(inventoryClient).reserve(eq("order-" + ORDER_ID), eq(ORDER_ID.toString()), anyList());
     }
 
     @Test
@@ -157,7 +157,7 @@ class OrderServiceTest {
         OrderResponse reserved = order("RESERVED");
         when(persistence.findSnapshot(ORDER_ID))
                 .thenReturn(Optional.of(new OrderPersistence.OrderSnapshot(pending, IDEMPOTENCY_KEY, null)));
-        when(inventoryClient.reserve(eq(IDEMPOTENCY_KEY), eq(ORDER_ID.toString()), anyList()))
+        when(inventoryClient.reserve(eq("order-" + ORDER_ID), eq(ORDER_ID.toString()), anyList()))
                 .thenReturn(new ReservationResult("rsv-2", "RESERVED"));
         when(persistence.markReserved(ORDER_ID, "rsv-2")).thenReturn(reserved);
 

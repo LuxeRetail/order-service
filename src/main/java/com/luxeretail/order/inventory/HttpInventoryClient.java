@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.util.LinkedHashMap;
@@ -31,7 +32,7 @@ import java.util.Map;
  * </pre>
  */
 @Component
-@ConditionalOnProperty(prefix = "app.inventory", name = "mode", havingValue = "http")
+@ConditionalOnProperty(prefix = "app.inventory", name = "mode", havingValue = "http", matchIfMissing = true)
 public class HttpInventoryClient implements InventoryClient {
 
     private static final Logger log = LoggerFactory.getLogger(HttpInventoryClient.class);
@@ -68,7 +69,8 @@ public class HttpInventoryClient implements InventoryClient {
                     .retrieve()
                     .body(ReservationResult.class);
 
-            if (result == null || result.reservationId() == null) {
+            if (result == null || result.reservationId() == null
+                    || !result.reservationId().matches("rsv-[0-9a-f]{64}") || !"RESERVED".equals(result.status())) {
                 throw new InventoryUnavailableException(
                         "inventory returned an empty reservation response");
             }
@@ -76,12 +78,12 @@ public class HttpInventoryClient implements InventoryClient {
         } catch (HttpClientErrorException.Conflict ex) {
             throw new InventoryReservationException(readError(ex, "insufficient stock"));
         } catch (RestClientResponseException ex) {
-            if (ex.getStatusCode().is4xxClientError()) {
+            if (java.util.Set.of(400, 404, 409, 422).contains(ex.getStatusCode().value())) {
                 throw new InventoryReservationException(readError(ex, ex.getStatusText()));
             }
             throw new InventoryUnavailableException(
                     "inventory responded " + ex.getStatusCode() + ": " + ex.getStatusText());
-        } catch (ResourceAccessException ex) {
+        } catch (org.springframework.web.client.RestClientException ex) {
             throw new InventoryUnavailableException(
                     "inventory service unreachable: " + ex.getMessage());
         }
@@ -111,6 +113,18 @@ public class HttpInventoryClient implements InventoryClient {
             return objectMapper.writeValueAsBytes(payload);
         } catch (JsonProcessingException ex) {
             throw new InventoryUnavailableException("failed to serialize inventory request: " + ex.getMessage());
+        }
+    }
+
+    @Override
+    public void cancelPending(String key, String orderId) {
+        try {
+            restClient.post().uri("/api/inventory/reservations/cancel")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(toJson(Map.of("orderId", orderId, "idempotencyKey", key)))
+                    .retrieve().toBodilessEntity();
+        } catch (RestClientException exception) {
+            throw new InventoryUnavailableException("Inventory pending cancellation failed; retry cancellation");
         }
     }
 

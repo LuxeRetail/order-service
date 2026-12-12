@@ -64,7 +64,7 @@ Expect `"status": "RESERVED"` (stub inventory) and an event in the queue.
 | `AWS_SQS_ENDPOINT` | `http://localhost:9324` | ElasticMQ locally; **empty on AWS** |
 | `AWS_SQS_ORDER_QUEUE` | `order-events` | Outbox queue name |
 | `OUTBOX_PUBLISHER_ENABLED` | `true` | Toggle the relay job |
-| `INVENTORY_MODE` | `stub` | `stub` (fake) or `http` (real inventory-service) |
+| `INVENTORY_MODE` | `http` | `stub` (fake) or `http` (real inventory-service) |
 | `INVENTORY_BASE_URL` | `http://localhost:8083` | Inventory service base URL |
 | `INVENTORY_STUB_REJECT_SKU` | *(empty)* | Simulate "sold out" for one SKU in stub mode |
 
@@ -267,3 +267,12 @@ Use [order-service.http](../api-gateway/api-client/http/order-service.http) or t
 Older examples above describe the previous client-priced/stub milestone. Use infrastructure
 INTEGRATION.md for connected checkout. Request-provided customer identity and discounts, shipping
 and tax inputs still require authentication and pricing-policy hardening before production.
+
+## Communication guarantees
+
+HTTP Inventory is the default; the in-process stub requires explicit local-profile opt-in.
+Order/customer/Product references are checked before writes. Caller-defined nonzero discounts,
+shipping and tax are rejected until server pricing rules exist. Outbox v1 events carry stable
+identity, version, source, occurrence time and Order correlation. V4 adds persistent retry scheduling.
+Pending cancellation records an Inventory cancellation marker; short row-locked SQL transitions
+cannot resurrect CANCELLED orders. These guarantees are verified by the infrastructure communication test.

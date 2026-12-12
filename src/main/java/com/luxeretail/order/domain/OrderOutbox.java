@@ -23,9 +23,8 @@ import java.util.UUID;
 public class OrderOutbox {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "event_id", updatable = false, nullable = false)
-    private UUID eventId;
+    private UUID eventId = UUID.randomUUID();
 
     @Column(name = "order_id", nullable = false)
     private UUID orderId;
@@ -43,9 +42,14 @@ public class OrderOutbox {
     @Column(name = "payload", nullable = false, columnDefinition = "jsonb")
     private String payload;
 
-    @CreationTimestamp
     @Column(name = "occurred_at", nullable = false, updatable = false)
-    private Instant occurredAt;
+    private Instant occurredAt = Instant.now();
+
+    @Column(name = "next_attempt_at")
+    private Instant nextAttemptAt;
+
+    public Instant getNextAttemptAt() { return nextAttemptAt; }
+    public void setNextAttemptAt(Instant value) { nextAttemptAt = value; }
 
     @Column(name = "published_at")
     private Instant publishedAt;

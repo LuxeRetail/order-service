@@ -139,6 +139,8 @@ public class OrderService {
 
         if (snapshot.reservationId() != null && !snapshot.reservationId().isBlank()) {
             inventoryClient.release(snapshot.reservationId(), cancelReason);
+        } else {
+            inventoryClient.cancelPending("order-" + order.orderId(), order.orderId().toString());
         }
 
         log.info("Cancelled order {} (reason={})", order.orderNumber(), cancelReason);
@@ -152,9 +154,7 @@ public class OrderService {
 
         // Stable reservation key: the caller's Idempotency-Key when available,
         // otherwise the order id, so inventory can dedupe retries.
-        String reservationKey = idempotencyKey != null && !idempotencyKey.isBlank()
-                ? idempotencyKey.trim()
-                : "order-" + order.orderId();
+        String reservationKey = "order-" + order.orderId();
 
         try {
             ReservationResult reservation = inventoryClient.reserve(
