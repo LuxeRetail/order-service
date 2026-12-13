@@ -2,7 +2,7 @@ package com.luxeretail.order.product;
 
 import com.luxeretail.order.customer.HttpCheckoutCustomer;
 import com.luxeretail.order.inventory.*;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;

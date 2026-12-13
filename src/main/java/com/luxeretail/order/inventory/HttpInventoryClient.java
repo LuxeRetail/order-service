@@ -1,7 +1,7 @@
 package com.luxeretail.order.inventory;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -110,7 +110,7 @@ public class HttpInventoryClient implements InventoryClient {
             // A byte[] body lets the HTTP client send Content-Length instead of chunked
             // encoding, which some simple/proxy servers handle poorly.
             return objectMapper.writeValueAsBytes(payload);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new InventoryUnavailableException("failed to serialize inventory request: " + ex.getMessage());
         }
     }

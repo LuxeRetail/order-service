@@ -1,7 +1,7 @@
 package com.luxeretail.order.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.luxeretail.order.domain.AddressType;
 import com.luxeretail.order.domain.Order;
 import com.luxeretail.order.domain.OrderAddress;
@@ -265,14 +265,14 @@ public class OrderPersistence {
         outbox.setEventType(eventType);
         outbox.setSchemaVersion(1);
         try {
-            var envelope = objectMapper.readValue(payload, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+            var envelope = objectMapper.readValue(payload, new tools.jackson.core.type.TypeReference<Map<String, Object>>() {});
             envelope.put("eventId", outbox.getEventId().toString());
             envelope.put("schemaVersion", outbox.getSchemaVersion());
             envelope.put("occurredAt", outbox.getOccurredAt().toString());
             envelope.put("source", "order-service");
             envelope.put("correlationId", order.getOrderId().toString());
             outbox.setPayload(write(envelope));
-        } catch (JsonProcessingException invalid) {
+        } catch (JacksonException invalid) {
             throw new IllegalStateException("Cannot create order event envelope", invalid);
         }
         outboxRepository.save(outbox);
@@ -310,7 +310,7 @@ public class OrderPersistence {
     private String write(Map<String, Object> payload) {
         try {
             return objectMapper.writeValueAsString(payload);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("failed to serialize outbox payload", e);
         }
     }
