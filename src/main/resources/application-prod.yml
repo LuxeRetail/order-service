@@ -1,0 +1,34 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+    baseline-on-migrate: false
+server:
+  address: 0.0.0.0
+app:
+  aws:
+    region: ${AWS_REGION}
+    sqs:
+      endpoint: ""
+      queue-name: ${AWS_SQS_ORDER_QUEUE}
+  outbox:
+    publisher:
+      enabled: true
+      fixed-delay-ms: 2000
+  inventory:
+    mode: http
+    base-url: ${INVENTORY_BASE_URL}
+  product:
+    base-url: ${PRODUCT_BASE_URL}
+  user-service:
+    base-url: ${USER_SERVICE_URL}
+    token: ""

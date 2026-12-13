@@ -12,16 +12,22 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 public final class HttpCheckoutCustomer implements CheckoutCustomer {
     private final RestClient client;
-    private final String token;
+    private final ServiceTokenProvider tokens;
+    @org.springframework.beans.factory.annotation.Autowired
     public HttpCheckoutCustomer(@Value("${app.user-service.base-url}") String baseUrl,
-                                @Value("${app.user-service.token:}") String token) {
-        this.token = token;
+                                ServiceTokenProvider tokens) {
+        this.tokens = tokens;
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(5000);
         client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
     }
+    public HttpCheckoutCustomer(String baseUrl, String localToken) {
+        this(baseUrl, new ServiceTokenProvider(localToken, "", "", "", ""));
+    }
+
     public void requireActive(String customerId) {
+        String token = tokens.token();
         if (token.isBlank()) { throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "User service token is not configured"); }
         try {
             var customer = client.get().uri("/api/users/customers/{id}", customerId)
