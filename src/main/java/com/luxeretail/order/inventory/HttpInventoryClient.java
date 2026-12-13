@@ -2,6 +2,7 @@ package com.luxeretail.order.inventory;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
+import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -42,12 +43,19 @@ public class HttpInventoryClient implements InventoryClient {
     private final ObjectMapper objectMapper;
 
     public HttpInventoryClient(InventoryProperties properties, ObjectMapper objectMapper) {
+        this(properties, objectMapper, ObservationRegistry.NOOP);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public HttpInventoryClient(InventoryProperties properties, ObjectMapper objectMapper,
+                               ObservationRegistry observations) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(CONNECT_TIMEOUT_MS);
         requestFactory.setReadTimeout(READ_TIMEOUT_MS);
         this.restClient = RestClient.builder()
                 .baseUrl(properties.getBaseUrl())
                 .requestFactory(requestFactory)
+                .observationRegistry(observations)
                 .build();
         this.objectMapper = objectMapper;
     }

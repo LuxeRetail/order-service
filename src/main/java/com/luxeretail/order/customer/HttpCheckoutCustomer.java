@@ -1,5 +1,6 @@
 package com.luxeretail.order.customer;
 
+import io.micrometer.observation.ObservationRegistry;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -15,15 +16,17 @@ public final class HttpCheckoutCustomer implements CheckoutCustomer {
     private final ServiceTokenProvider tokens;
     @org.springframework.beans.factory.annotation.Autowired
     public HttpCheckoutCustomer(@Value("${app.user-service.base-url}") String baseUrl,
-                                ServiceTokenProvider tokens) {
+                                ServiceTokenProvider tokens,
+                                ObservationRegistry observations) {
         this.tokens = tokens;
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(5000);
-        client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory)
+                .observationRegistry(observations).build();
     }
     public HttpCheckoutCustomer(String baseUrl, String localToken) {
-        this(baseUrl, new ServiceTokenProvider(localToken, "", "", "", ""));
+        this(baseUrl, new ServiceTokenProvider(localToken, "", "", "", ""), ObservationRegistry.NOOP);
     }
 
     public void requireActive(String customerId) {

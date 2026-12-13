@@ -19,7 +19,8 @@ class OutboxPublisherTest {
         var event = new OrderOutbox(); event.setAttemptCount(19);
         when(repository.findReady(any(), any())).thenReturn(List.of(event));
         when(sqs.getQueueUrl(any(Consumer.class))).thenThrow(SqsException.builder().statusCode(503).build());
-        new OrderOutboxPublisher(repository, sqs, new AwsSqsProperties(), new OutboxPublisherProperties()).publishBatch();
+        new OrderOutboxPublisher(repository, sqs, new AwsSqsProperties(), new OutboxPublisherProperties(),
+                new OrderEventTrace(io.micrometer.tracing.Tracer.NOOP, io.micrometer.tracing.propagation.Propagator.NOOP)).publishBatch();
         assertEquals(20, event.getAttemptCount()); assertNotNull(event.getParkedAt());
         assertNull(event.getPublishedAt()); assertNull(event.getNextAttemptAt());
         verify(repository).save(event);
@@ -29,7 +30,8 @@ class OutboxPublisherTest {
         var event = new OrderOutbox();
         when(repository.findReady(any(), any())).thenReturn(List.of(event));
         when(sqs.getQueueUrl(any(Consumer.class))).thenThrow(SqsException.builder().statusCode(503).build());
-        new OrderOutboxPublisher(repository, sqs, new AwsSqsProperties(), new OutboxPublisherProperties()).publishBatch();
+        new OrderOutboxPublisher(repository, sqs, new AwsSqsProperties(), new OutboxPublisherProperties(),
+                new OrderEventTrace(io.micrometer.tracing.Tracer.NOOP, io.micrometer.tracing.propagation.Propagator.NOOP)).publishBatch();
         assertNull(event.getPublishedAt());
         assertEquals(1, event.getAttemptCount());
         assertTrue(event.getNextAttemptAt().isAfter(Instant.now()));
@@ -42,7 +44,8 @@ class OutboxPublisherTest {
         when(repository.findReady(any(), any())).thenReturn(List.of(event));
         when(sqs.getQueueUrl(any(Consumer.class))).thenReturn(GetQueueUrlResponse.builder().queueUrl("http://queue").build());
         when(sqs.sendMessage(any(Consumer.class))).thenThrow(SqsException.builder().statusCode(503).message("unavailable").build());
-        var publisher = new OrderOutboxPublisher(repository, sqs, new AwsSqsProperties(), new OutboxPublisherProperties());
+        var publisher = new OrderOutboxPublisher(repository, sqs, new AwsSqsProperties(), new OutboxPublisherProperties(),
+                new OrderEventTrace(io.micrometer.tracing.Tracer.NOOP, io.micrometer.tracing.propagation.Propagator.NOOP));
         publisher.publishBatch();
         assertNull(event.getPublishedAt()); assertEquals(1, event.getAttemptCount());
         assertTrue(event.getNextAttemptAt().isAfter(Instant.now())); assertNotNull(event.getLastError());

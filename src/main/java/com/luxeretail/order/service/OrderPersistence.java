@@ -13,6 +13,7 @@ import com.luxeretail.order.dto.AddressRequest;
 import com.luxeretail.order.dto.CreateOrderRequest;
 import com.luxeretail.order.dto.OrderItemRequest;
 import com.luxeretail.order.dto.OrderResponse;
+import com.luxeretail.order.publisher.OrderEventTrace;
 import com.luxeretail.order.repository.OrderOutboxRepository;
 import com.luxeretail.order.repository.OrderRepository;
 import com.luxeretail.order.web.OrderNotFoundException;
@@ -41,10 +42,14 @@ public class OrderPersistence {
     private final OrderMapper orderMapper;
     private final ObjectMapper objectMapper;
 
+    private final OrderEventTrace eventTrace;
+
     public OrderPersistence(OrderRepository orderRepository,
                             OrderOutboxRepository outboxRepository,
                             OrderMapper orderMapper,
-                            ObjectMapper objectMapper) {
+                            ObjectMapper objectMapper,
+                            OrderEventTrace eventTrace) {
+        this.eventTrace = eventTrace;
         this.orderRepository = orderRepository;
         this.outboxRepository = outboxRepository;
         this.orderMapper = orderMapper;
@@ -271,6 +276,10 @@ public class OrderPersistence {
             envelope.put("occurredAt", outbox.getOccurredAt().toString());
             envelope.put("source", "order-service");
             envelope.put("correlationId", order.getOrderId().toString());
+            String traceparent = eventTrace.currentTraceparent();
+            if (traceparent != null) {
+                envelope.put(OrderEventTrace.TRACEPARENT, traceparent);
+            }
             outbox.setPayload(write(envelope));
         } catch (JacksonException invalid) {
             throw new IllegalStateException("Cannot create order event envelope", invalid);

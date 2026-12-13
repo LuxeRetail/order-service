@@ -1,5 +1,6 @@
 package com.luxeretail.order.product;
 
+import io.micrometer.observation.ObservationRegistry;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -12,11 +13,17 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 public final class HttpProductCatalog implements ProductCatalog {
     private final RestClient client;
-    public HttpProductCatalog(@Value("${app.product.base-url}") String baseUrl) {
+    public HttpProductCatalog(String baseUrl) {
+        this(baseUrl, ObservationRegistry.NOOP);
+    }
+    @org.springframework.beans.factory.annotation.Autowired
+    public HttpProductCatalog(@Value("${app.product.base-url}") String baseUrl,
+                              ObservationRegistry observations) {
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(2000);
         factory.setReadTimeout(5000);
-        client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory)
+                .observationRegistry(observations).build();
     }
     public SellableSku findSellable(String sku) {
         try {

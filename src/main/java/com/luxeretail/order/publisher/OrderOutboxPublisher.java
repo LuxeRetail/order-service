@@ -34,13 +34,17 @@ public class OrderOutboxPublisher {
     private final AwsSqsProperties awsProperties;
     private final OutboxPublisherProperties publisherProperties;
 
+    private final OrderEventTrace eventTrace;
+
     private volatile String cachedQueueUrl;
     private volatile boolean failureLogged;
 
     public OrderOutboxPublisher(OrderOutboxRepository outboxRepository,
                                 SqsClient sqsClient,
                                 AwsSqsProperties awsProperties,
-                                OutboxPublisherProperties publisherProperties) {
+                                OutboxPublisherProperties publisherProperties,
+                                OrderEventTrace eventTrace) {
+        this.eventTrace = eventTrace;
         this.outboxRepository = outboxRepository;
         this.sqsClient = sqsClient;
         this.awsProperties = awsProperties;
@@ -78,10 +82,16 @@ public class OrderOutboxPublisher {
 
     private void publishOne(OrderOutbox event, String queueUrl) {
         try {
-            sqsClient.sendMessage(builder -> builder
-                    .queueUrl(queueUrl)
-                    .messageBody(event.getPayload())
-                    .messageAttributes(messageAttributes(event)));
+            eventTrace.publish(event.getPayload(), traceparent -> {
+                Map<String, MessageAttributeValue> attributes = messageAttributes(event);
+                if (traceparent != null) {
+                    attributes.put(OrderEventTrace.TRACEPARENT, stringAttribute(traceparent));
+                }
+                sqsClient.sendMessage(builder -> builder
+                        .queueUrl(queueUrl)
+                        .messageBody(event.getPayload())
+                        .messageAttributes(attributes));
+            });
 
             event.setPublishedAt(Instant.now());
             event.setLastError(null);
