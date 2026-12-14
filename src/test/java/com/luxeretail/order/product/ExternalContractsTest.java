@@ -68,7 +68,8 @@ class ExternalContractsTest {
     @Test void successfulInventoryReleaseAcceptsNoContent() {
         code = 204; response = "";
         var properties = new InventoryProperties(); properties.setBaseUrl(baseUrl);
-        new HttpInventoryClient(properties, new ObjectMapper()).release("rsv-1", "cancel");
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(
+                () -> new HttpInventoryClient(properties, new ObjectMapper()).release("rsv-1", "cancel"));
     }
     @Test void inventoryAuthenticationAndRateLimitsDoNotBecomeBusinessRejections() {
         response = "{}";

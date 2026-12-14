@@ -48,7 +48,8 @@ public class OrderService {
     public OrderService(OrderRepository orderRepository,
                         OrderPersistence persistence,
                         OrderMapper orderMapper,
-                        InventoryClient inventoryClient,
+                        // Only one client exists: app.inventory.mode selects http or stub.
+                        InventoryClient inventoryClient, // NOSONAR java:S9352
                         OrderPricing pricing,
                         CheckoutCustomer customers) {
         this.orderRepository = orderRepository;
@@ -154,7 +155,8 @@ public class OrderService {
             inventoryClient.cancelPending("order-" + order.orderId(), order.orderId().toString());
         }
 
-        log.info("Cancelled order {} (reason={})", order.orderNumber(), cancelReason);
+        // The reason is typed by the caller: strip line breaks so it cannot forge log entries.
+        log.info("Cancelled order {} (reason={})", order.orderNumber(), cancelReason.replaceAll("[\r\n]", " "));
         return persistence.markCancelled(orderId, cancelReason);
     }
 

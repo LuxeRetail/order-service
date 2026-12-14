@@ -47,7 +47,8 @@ public class StubInventoryClient implements InventoryClient {
 
     @Override
     public void release(String reservationId, String reason) {
-        log.info("STUB release: reservation={} reason={}", reservationId, reason);
+        log.info("STUB release: reservation={} reason={}", reservationId,
+                reason == null ? null : reason.replaceAll("[\r\n]", " "));
     }
 
     public void cancelPending(String key, String orderId) {
