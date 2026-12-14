@@ -8,7 +8,7 @@ import static org.mockito.Mockito.*;
 
 class CatalogOrderPricingTest {
     private CreateOrderRequest request(String currency) {
-        return new CreateOrderRequest(currency, List.of(new OrderItemRequest("SKU1", "fake-id", "Fake name", null, 1, 2, null)),
+        return new CreateOrderRequest(currency, List.of(new OrderItemRequest("SKU1", "fake-id", "Fake name", null, 1L, 2, null)),
                 null, null, null, null, null);
     }
     @Test void replacesUntrustedClientProductAndPrice() {

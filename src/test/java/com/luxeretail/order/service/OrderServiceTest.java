@@ -59,7 +59,7 @@ class OrderServiceTest {
         orderService = new OrderService(orderRepository, persistence, new OrderMapper(), inventoryClient, pricing, customers);
         request = new CreateOrderRequest(
                 "USD",
-                List.of(new OrderItemRequest("SKU1", null, "Item", null, 1000, 2, null)),
+                List.of(new OrderItemRequest("SKU1", null, "Item", null, 1000L, 2, null)),
                 new AddressRequest("Nimal", null, null, "12 Galle Rd", null,
                         "Colombo", null, "00100", "LK"),
                 null, null, null, null);

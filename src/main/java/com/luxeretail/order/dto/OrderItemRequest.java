@@ -16,8 +16,9 @@ public record OrderItemRequest(
 
         String variantLabel,
 
+        /** Ignored if sent: the price always comes from the catalog. */
         @PositiveOrZero
-        long unitPriceMinor,
+        Long unitPriceMinor,
 
         @Positive
         int quantity,
